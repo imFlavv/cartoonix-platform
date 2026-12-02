@@ -7,7 +7,7 @@ import requests
 import sys
 
 # Configuration
-BASE_URL = "https://favorite-cleanup.preview.emergentagent.com/api"
+BASE_URL = "https://sandbox-review-7--629z5rb4.preview.emergentagent.com/api"
 ADMIN_EMAIL = "admin@cartoonix.ro"
 ADMIN_PASSWORD = "admin1234"
 TEST_EMAIL = "test@cartoonix.ro"
