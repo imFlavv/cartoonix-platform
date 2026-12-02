@@ -20,22 +20,30 @@ export const SplashScreen = () => {
         background:
           "radial-gradient(circle at 50% 45%, rgba(236,28,36,0.25), transparent 60%)",
       }} />
-      {/* floating dots */}
-      {[...Array(12)].map((_, i) => (
-        <motion.span
-          key={i}
-          className="absolute rounded-full"
-          style={{
-            width: 6 + (i % 3) * 4,
-            height: 6 + (i % 3) * 4,
-            background: i % 2 ? "#ffcc00" : "#ec1c24",
-            left: `${(i * 83) % 100}%`,
-            top: `${(i * 47) % 100}%`,
-          }}
-          animate={{ y: [0, -20, 0], opacity: [0.2, 0.7, 0.2] }}
-          transition={{ duration: 2 + (i % 3), repeat: Infinity, delay: i * 0.15 }}
-        />
-      ))}
+      {/* falling snowflakes */}
+      {[...Array(40)].map((_, i) => {
+        const size = 10 + (i % 4) * 5;
+        const duration = 6 + (i % 5) * 1.5;
+        const drift = (i % 2 ? 1 : -1) * (20 + (i % 3) * 15);
+        return (
+          <motion.span
+            key={i}
+            data-testid="splash-snowflake"
+            className="absolute pointer-events-none select-none text-white"
+            style={{
+              fontSize: size,
+              left: `${(i * 37) % 100}%`,
+              top: `${-10 + ((i * 53) % 90)}%`,
+              textShadow: "0 0 6px rgba(255,255,255,0.8)",
+            }}
+            initial={{ y: 0, x: 0, opacity: 0, rotate: 0 }}
+            animate={{ y: "110vh", x: [0, drift, 0], opacity: [0, 0.9, 0.9, 0], rotate: 360 }}
+            transition={{ duration, repeat: Infinity, ease: "linear", delay: (i % 8) * 0.15 }}
+          >
+            ❄
+          </motion.span>
+        );
+      })}
 
       <motion.img
         src={LOGO_CHRISTMAS}
