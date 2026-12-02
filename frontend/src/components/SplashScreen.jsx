@@ -1,5 +1,5 @@
 import { motion } from "framer-motion";
-import { LOGO_AUTUMN, SPLASH_BG_CHRISTMAS } from "@/data/constants";
+import { LOGO_CHRISTMAS, SPLASH_BG_CHRISTMAS } from "@/data/constants";
 
 export const SplashScreen = () => {
   return (
@@ -38,9 +38,9 @@ export const SplashScreen = () => {
       ))}
 
       <motion.img
-        src={LOGO_AUTUMN}
+        src={LOGO_CHRISTMAS}
         alt="Cartoonix"
-        className="cx-pop relative w-80 md:w-[28rem] drop-shadow-[0_10px_40px_rgba(236,28,36,0.5)]"
+        className="cx-pop relative w-60 md:w-80 object-contain drop-shadow-[0_10px_40px_rgba(236,28,36,0.5)]"
         data-testid="splash-logo"
       />
 
