@@ -1,5 +1,5 @@
 import { motion } from "framer-motion";
-import { LOGO_AUTUMN } from "@/data/constants";
+import { LOGO_AUTUMN, SPLASH_BG_CHRISTMAS } from "@/data/constants";
 
 export const SplashScreen = () => {
   return (
@@ -7,7 +7,7 @@ export const SplashScreen = () => {
       data-testid="splash-screen"
       className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[#0a0a0a] overflow-hidden"
       style={{
-        backgroundImage: "url('/boot-bg-autumn.webp')",
+        backgroundImage: `url("${SPLASH_BG_CHRISTMAS}")`,
         backgroundSize: "cover",
         backgroundPosition: "center",
         backgroundRepeat: "no-repeat",
