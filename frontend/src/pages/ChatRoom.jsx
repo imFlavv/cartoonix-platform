@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from "react";
+import { CHAT_BG_CHRISTMAS } from "@/data/constants";
 import { useNavigate } from "react-router-dom";
 import { NavBar } from "@/components/NavBar";
 import { api } from "@/lib/api";
@@ -310,7 +311,7 @@ const ChatRoom = () => {
     <div className="h-screen overflow-hidden bg-[#0a0a0a] text-white relative">
       <div
         className="absolute inset-0 bg-cover bg-center"
-        style={{ backgroundImage: "url('/halloween/chat-bg.jpg')" }}
+        style={{ backgroundImage: `url("${CHAT_BG_CHRISTMAS}")` }}
       />
       <div className="absolute inset-0 bg-black/55" />
       <NavBar />
