@@ -645,3 +645,21 @@ body.cx-no-avatar-frames .cx-avatar-frame-overlay {
 .cx-env-content-in {
   animation: cx-env-content-in 0.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
+
+/* Site-wide discreet snowfall */
+.cx-snowflake {
+  top: -20px;
+  text-shadow: 0 0 4px rgba(255, 255, 255, 0.6);
+  animation-name: cx-snow-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+@keyframes cx-snow-fall {
+  0% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  50% { transform: translate3d(var(--cx-drift), 55vh, 0) rotate(180deg); }
+  100% { transform: translate3d(0, 110vh, 0) rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cx-site-snow { display: none; }
+}

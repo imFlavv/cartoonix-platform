@@ -10,6 +10,7 @@ import { MaintenanceGate } from "@/components/MaintenanceGate";
 import { SplashScreen } from "@/components/SplashScreen";
 import { AnnouncementPopup } from "@/components/AnnouncementPopup";
 import ChatWidget from "@/components/ChatWidget";
+import SiteSnow from "@/components/SiteSnow";
 import { api } from "@/lib/api";
 import Home from "@/pages/Home";
 import Browse from "@/pages/Browse";
@@ -70,6 +71,7 @@ const GlobalWidgets = () => {
     <>
       <AnnouncementPopup />
       <ChatWidget />
+      <SiteSnow />
     </>
   );
 };
