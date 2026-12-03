@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/context/AuthContext";
 import { api, formatApiErrorDetail } from "@/lib/api";
-import { LOGO_TRANSPARENT } from "@/data/constants";
+import { LOGO_TRANSPARENT, AUTH_BG_WINTER } from "@/data/constants";
 import { toast } from "sonner";
 
 const Login = () => {
@@ -50,7 +50,7 @@ const Login = () => {
   };
 
   return (
-    <div className="min-h-screen relative flex items-center justify-center px-4 overflow-hidden bg-[#0a0a0a] bg-cover bg-center" style={{ backgroundImage: "url('/auth-bg.webp')" }}>
+    <div className="min-h-screen relative flex items-center justify-center px-4 overflow-hidden bg-[#0a0a0a] bg-cover bg-center" style={{ backgroundImage: `url("${AUTH_BG_WINTER}")` }}>
       <div className="absolute inset-0 bg-black/55" />
       <div className="absolute inset-0 opacity-30" style={{
         background: "radial-gradient(circle at 30% 20%, rgba(236,28,36,0.4), transparent 55%), radial-gradient(circle at 80% 80%, rgba(255,204,0,0.25), transparent 55%)",
