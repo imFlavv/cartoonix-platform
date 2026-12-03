@@ -109,7 +109,7 @@ export const NavBar = () => {
     <header className="fixed top-0 inset-x-0 z-50 backdrop-blur-xl bg-[#0b0b0e]/95 border-b border-white/[0.06]">
       <div className="flex items-center gap-3 px-4 md:px-6 h-16">
         <Link to="/home" data-testid="nav-logo" className="flex items-center shrink-0">
-          <img src={LOGO_CHRISTMAS} alt="Cartoonix" className="h-14 md:h-16 -my-1 object-contain" />
+          <img src={LOGO_CHRISTMAS} alt="Cartoonix" className="h-12 md:h-14 object-contain" />
         </Link>
 
         {/* vertical divider */}
