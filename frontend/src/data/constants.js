@@ -42,15 +42,21 @@ export const PREMIUM_AVATARS = [
 ];
 
 // Avatar frames - decorative overlay worn around the avatar circle. Free for all users.
+// Frame ids are image URLs. `locked` = must be won/bought; `retired` = no longer sold,
+// shown in Settings only to users who already own it.
 export const AVATAR_FRAMES = [
-  { id: "/frames/witch-hat.png", name: "Pălărie de Vrăjitoare" },
-  { id: "/frames/pumpkin-ring.png", name: "Cercul Dovlecilor" },
+  { id: "/frames/witch-hat.png", name: "Pălărie de Vrăjitoare", locked: true },
   { id: "/frames/fire-ring.png", name: "Cercul de Foc" },
   { id: "/frames/dragon-ring.png", name: "Cercul de Dragon" },
-  { id: "/frames/zombie-hands.png", name: "Mâinile Zombie" },
-  { id: "/frames/witch-moon.png", name: "Pălăria cu Lună" },
-  { id: "/frames/robin-wreath.png", name: "Coronița cu Măcăleandru" },
-  { id: "/frames/autumn-cat.png", name: "Pisica de Toamnă" },
+  { id: "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/9cace94f7bcc0595_animated.png", name: "Instalația de Crăciun", locked: true },
+  { id: "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/2388f12772a3abc0_animated.png", name: "Crenguțe cu Conuri", locked: true },
+  { id: "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/bbb577b34d856dca_animated.png", name: "Căști LOFI", locked: true },
+  { id: "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/1805bf3da20fdbe0_animated.png", name: "Leopardul Zăpezilor", locked: true },
+  { id: "/frames/pumpkin-ring.png", name: "Cercul Dovlecilor", locked: true, retired: true },
+  { id: "/frames/zombie-hands.png", name: "Mâinile Zombie", locked: true, retired: true },
+  { id: "/frames/witch-moon.png", name: "Pălăria cu Lună", locked: true, retired: true },
+  { id: "/frames/robin-wreath.png", name: "Coronița cu Măcăleandru", locked: true, retired: true },
+  { id: "/frames/autumn-cat.png", name: "Pisica de Toamnă", locked: true, retired: true },
 ];
 
 export const CHANNELS = ["Cartoon Network", "Jetix", "Minimax", "Boomerang"];

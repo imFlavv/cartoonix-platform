@@ -325,6 +325,10 @@ AVATAR_FRAMES = {
     "/frames/witch-moon.png",
     "/frames/robin-wreath.png",
     "/frames/autumn-cat.png",
+    "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/9cace94f7bcc0595_animated.png",
+    "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/2388f12772a3abc0_animated.png",
+    "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/bbb577b34d856dca_animated.png",
+    "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/1805bf3da20fdbe0_animated.png",
 }
 
 # Frames that must be unlocked (won at /spin or bought in /lobby/rewards) before equipping.
@@ -335,6 +339,10 @@ LOCKED_AVATAR_FRAMES = {
     "/frames/witch-moon.png",
     "/frames/robin-wreath.png",
     "/frames/autumn-cat.png",
+    "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/9cace94f7bcc0595_animated.png",
+    "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/2388f12772a3abc0_animated.png",
+    "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/bbb577b34d856dca_animated.png",
+    "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/1805bf3da20fdbe0_animated.png",
 }
 
 
@@ -1287,21 +1295,18 @@ SHOP_CATALOG = {
     "avatar_halloween": {"category": "limited", "title": "Avatar Halloween", "cost": 50, "kind": "avatar",
                          "avatar": "/halloween/avatar-scarecrow.gif", "desc": "Avatar exclusiv de Halloween. Ediție limitată.",
                          "img": "/halloween/avatar-scarecrow.gif", "limit": 1, "window_hours": 0},
-    "frame_pumpkin_ring": {"category": "limited", "title": "Ramă: Cercul Dovlecilor", "cost": 50, "kind": "frame",
-                           "frame": "/frames/pumpkin-ring.png", "desc": "Ramă avatar animată cu dovleci. Ediție limitată.",
-                           "img": "/frames/pumpkin-ring.png", "limit": 1, "window_hours": 0},
-    "frame_zombie_hands": {"category": "limited", "title": "Ramă: Mâinile Zombie", "cost": 50, "kind": "frame",
-                           "frame": "/frames/zombie-hands.png", "desc": "Ramă avatar animată cu mâini de zombie. Ediție limitată.",
-                           "img": "/frames/zombie-hands.png", "limit": 1, "window_hours": 0},
-    "frame_witch_moon": {"category": "limited", "title": "Ramă: Pălăria cu Lună", "cost": 50, "kind": "frame",
-                         "frame": "/frames/witch-moon.png", "desc": "Ramă avatar cu pălărie de vrăjitoare și lună de aur. Ediție limitată.",
-                         "img": "/frames/witch-moon.png", "limit": 1, "window_hours": 0},
-    "frame_robin_wreath": {"category": "limited", "title": "Ramă: Coronița cu Măcăleandru", "cost": 50, "kind": "frame",
-                           "frame": "/frames/robin-wreath.png", "desc": "Ramă avatar cu coroniță de toamnă și o pasăre măcăleandru. Ediție limitată.",
-                           "img": "/frames/robin-wreath.png", "limit": 1, "window_hours": 0},
-    "frame_autumn_cat": {"category": "limited", "title": "Ramă: Pisica de Toamnă", "cost": 50, "kind": "frame",
-                         "frame": "/frames/autumn-cat.png", "desc": "Ramă avatar cu pisicuță în frunze de toamnă. Ediție limitată.",
-                         "img": "/frames/autumn-cat.png", "limit": 1, "window_hours": 0},
+    "frame_xmas_lights": {"category": "limited", "title": "Ramă: Instalația de Crăciun", "cost": 50, "kind": "frame",
+        "frame": "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/9cace94f7bcc0595_animated.png",
+        "desc": "Ramă avatar animată cu beculețe de Crăciun colorate. Ediție limitată.", "img": "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/9cace94f7bcc0595_animated.png", "limit": 1, "window_hours": 0},
+    "frame_snowy_pinecones": {"category": "limited", "title": "Ramă: Crenguțe cu Conuri", "cost": 50, "kind": "frame",
+        "frame": "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/2388f12772a3abc0_animated.png",
+        "desc": "Ramă avatar animată cu crenguțe înzăpezite, conuri și fundiță aurie. Ediție limitată.", "img": "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/2388f12772a3abc0_animated.png", "limit": 1, "window_hours": 0},
+    "frame_lofi_headphones": {"category": "limited", "title": "Ramă: Căști LOFI", "cost": 50, "kind": "frame",
+        "frame": "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/bbb577b34d856dca_animated.png",
+        "desc": "Ramă avatar animată cu căști LOFI și fular roșu. Ediție limitată.", "img": "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/bbb577b34d856dca_animated.png", "limit": 1, "window_hours": 0},
+    "frame_snow_leopard": {"category": "limited", "title": "Ramă: Leopardul Zăpezilor", "cost": 50, "kind": "frame",
+        "frame": "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/1805bf3da20fdbe0_animated.png",
+        "desc": "Ramă avatar animată cu urechi și coadă de leopard al zăpezilor. Ediție limitată.", "img": "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/1805bf3da20fdbe0_animated.png", "limit": 1, "window_hours": 0},
 }
 
 
