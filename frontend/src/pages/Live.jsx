@@ -81,6 +81,7 @@ const Live = () => {
   const mutedRef = useRef(true);
   const reportedRef = useRef(new Set());
   const [ended, setEnded] = useState(false);
+  const [pseudoFs, setPseudoFs] = useState(false);
   const [playing, setPlaying] = useState(true);
   const [uiVisible, setUiVisible] = useState(true);
   const hideTimerRef = useRef(null);
@@ -255,16 +256,40 @@ const Live = () => {
     setMuted(m);
     if (videoRef.current) videoRef.current.muted = m;
   };
+  // Fullscreen is always applied to the player CONTAINER (never to the <video>),
+  // so changing episodes (new src) keeps the user in fullscreen. Browsers without
+  // element fullscreen (iPhone Safari) get a CSS "pseudo fullscreen" instead of the
+  // native video player, which iOS closes automatically when an episode ends.
   const toggleFullscreen = () => {
     const container = playerRef.current;
-    const v = videoRef.current;
+    if (pseudoFs) { setPseudoFs(false); return; }
     const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
     if (fsEl) { (document.exitFullscreen || document.webkitExitFullscreen)?.call(document); return; }
     const req = container?.requestFullscreen || container?.webkitRequestFullscreen || container?.webkitRequestFullScreen;
-    if (req) { try { req.call(container); return; } catch (_) { /* fall through */ } }
-    if (v?.webkitEnterFullscreen) { try { v.webkitEnterFullscreen(); return; } catch (_) { /* noop */ } }
-    if (v?.requestFullscreen) { try { v.requestFullscreen(); } catch (_) { /* noop */ } }
+    const enabled = document.fullscreenEnabled || document.webkitFullscreenEnabled;
+    if (req && enabled !== false) {
+      try {
+        const r = req.call(container);
+        if (r && typeof r.catch === "function") r.catch(() => setPseudoFs(true));
+        return;
+      } catch (_) { /* fall through */ }
+    }
+    setPseudoFs(true);
   };
+
+  useEffect(() => {
+    if (!pseudoFs) return undefined;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    try { window.screen?.orientation?.lock?.("landscape")?.catch?.(() => {}); } catch (_) { /* noop */ }
+    const onKey = (e) => { if (e.key === "Escape") setPseudoFs(false); };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener("keydown", onKey);
+      try { window.screen?.orientation?.unlock?.(); } catch (_) { /* noop */ }
+    };
+  }, [pseudoFs]);
 
   // ---- gate — Cartoonix TV is available to every registered account ----
   if (!isLoggedIn) {
@@ -365,7 +390,8 @@ const Live = () => {
                 onMouseMove={showUi}
                 onTouchStart={showUi}
                 onMouseLeave={() => { const v = videoRef.current; if (v && !v.paused) setUiVisible(false); }}
-                className={`relative rounded-[22px] overflow-hidden bg-black aspect-video ring-1 ring-white/10 shadow-[0_0_70px_rgba(236,28,36,0.22)] ${uiVisible ? "" : "cursor-none"}`}
+                data-fullscreen={pseudoFs ? "pseudo" : undefined}
+                className={`${pseudoFs ? "fixed inset-0 z-[9999] rounded-none" : "relative rounded-[22px] aspect-video ring-1 ring-white/10 shadow-[0_0_70px_rgba(236,28,36,0.22)]"} overflow-hidden bg-black ${uiVisible ? "" : "cursor-none"}`}
               >
                 {comingSoon ? (
                   <div data-testid="live-halloween-coming-soon" className="absolute inset-0 flex flex-col items-center justify-center text-center gap-4 px-6" style={{ background: "radial-gradient(circle at 50% 30%, rgba(255,122,24,0.22), transparent 60%), #120a1e" }}>
@@ -376,11 +402,12 @@ const Live = () => {
                     </div>
                     <p className="text-white/40 text-sm max-w-sm">Pregătim un program special de Halloween, non-stop. Revino pe {nowData?.launch_date || "30 Octombrie"}!</p>
                   </div>
-                ) : current ? (
+                ) : (
+                  <>
                   <video
                     ref={videoRef}
                     data-testid="live-video"
-                    src={resolveVideoUrl(current.video_url)}
+                    src={current ? resolveVideoUrl(current.video_url) : undefined}
                     autoPlay
                     playsInline
                     muted={muted}
@@ -393,10 +420,12 @@ const Live = () => {
                     onPause={() => { setPlaying(false); setUiVisible(true); if (hideTimerRef.current) clearTimeout(hideTimerRef.current); }}
                     className="w-full h-full object-contain bg-black"
                   />
-                ) : (
-                  <div className="absolute inset-0 flex flex-col items-center justify-center text-white/40 gap-3">
-                    <Tv className="h-10 w-10 animate-pulse" /> Se pornește transmisiunea...
-                  </div>
+                  {!current && (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center text-white/40 gap-3 bg-black">
+                      <Tv className="h-10 w-10 animate-pulse" /> Se pornește transmisiunea...
+                    </div>
+                  )}
+                  </>
                 )}
 
                 {/* LIVE TV badge (top-left) */}
