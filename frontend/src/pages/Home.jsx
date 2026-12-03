@@ -3,7 +3,7 @@ import { api } from "@/lib/api";
 import { NavBar } from "@/components/NavBar";
 import { HeroBanner } from "@/components/HeroBanner";
 import { ContentCarousel } from "@/components/ContentCarousel";
-import { CHANNELS } from "@/data/constants";
+import { CHANNELS, XMAS_GIF } from "@/data/constants";
 import { OnlineCounter } from "@/components/OnlineCounter";
 import { AnnouncementBar } from "@/components/AnnouncementBar";
 import PromoPopup from "@/components/PromoPopup";
@@ -60,6 +60,14 @@ const Home = () => {
     <div className="min-h-screen bg-[#0a0a0a] text-white overflow-x-hidden">
       <NavBar />
       <PromoPopup />
+      <Link
+        to="/craciun"
+        data-testid="xmas-corner-link"
+        aria-label="Crăciun"
+        className="fixed bottom-12 left-3 z-40 w-24 md:w-28 transition-transform hover:scale-110"
+      >
+        <img src={XMAS_GIF} alt="Merry Christmas" className="w-full drop-shadow-[0_6px_16px_rgba(0,0,0,0.6)]" />
+      </Link>
       <AnnouncementBar />
       {loading ? (
         <div className="h-screen flex items-center justify-center text-white/40">Se încarcă...</div>

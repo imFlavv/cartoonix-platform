@@ -11,6 +11,7 @@ import { SplashScreen } from "@/components/SplashScreen";
 import { AnnouncementPopup } from "@/components/AnnouncementPopup";
 import ChatWidget from "@/components/ChatWidget";
 import SiteSnow from "@/components/SiteSnow";
+import Craciun from "@/pages/Craciun";
 import { api } from "@/lib/api";
 import Home from "@/pages/Home";
 import Browse from "@/pages/Browse";
@@ -136,6 +137,7 @@ function App() {
             <Route path="/feedback" element={<ProtectedRoute><Feedback /></ProtectedRoute>} />
             <Route path="/support" element={<ProtectedRoute><MySupport /></ProtectedRoute>} />
             <Route path="/land" element={<ProtectedRoute><Suspense fallback={<div className="h-screen flex items-center justify-center bg-[#63b7e4] text-white/80">Se încarcă Cartoonix Land...</div>}><Land /></Suspense></ProtectedRoute>} />
+            <Route path="/craciun" element={<ProtectedRoute><Craciun /></ProtectedRoute>} />
             <Route path="/halloween" element={<ProtectedRoute><Suspense fallback={<div className="h-screen flex items-center justify-center bg-[#120a1e] text-white/70">Se încarcă evenimentul...</div>}><Halloween /></Suspense></ProtectedRoute>} />
             <Route path="/live" element={<ProtectedRoute><Suspense fallback={<div className="h-screen flex items-center justify-center bg-[#0a0a0a] text-white/70">Se pornește Cartoonix TV...</div>}><Live /></Suspense></ProtectedRoute>} />
             <Route path="/show/:id" element={<ShowDetail />} />
