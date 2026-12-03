@@ -1,0 +1,23 @@
+{
+  "summary": "Verified autumn boot-loader flash fix. Initially the served index.html STILL contained '/boot-bg-autumn.webp' (2 refs, 0 Christmas refs) because craco.config.js watchOptions ignores '**/public/**', so the CRA dev server kept serving a stale index.html after the edit. After `sudo supervisorctl restart frontend`, all checks passed: served HTML for /, /home, /login has 0 autumn refs and 2 Christmas refs; #cx-boot computed background-image is the Christmas URL on all 3 routes with the JS bundle delayed 4s (screenshot shows Christmas scene); Christmas image returns 200 image/png; React SplashScreen (fresh session) shows Christmas bg + Christmas logo + 40 snowflakes; zero requests to boot-bg-autumn.webp / any 'autumn' asset across reloads with and without sessionStorage cleared.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Dev hot reload of public/index.html", "issue": "craco.config.js watchOptions.ignored includes '**/public/**', so edits to public/index.html are not served until the frontend restarts. The testing agent restarted the frontend to apply the fix. Production builds are not affected.", "affected_selectors": ["#cx-boot"]}
+    ],
+    "design_issues": []
+  },
+  "test_report_links": [],
+  "action_items": [
+    "After any future edit to frontend/public/*, run `sudo supervisorctl restart frontend` (public/ is excluded from the dev watcher)",
+    "Optional cleanup: remove the unused public/boot-bg-autumn.webp (and boot-bg.webp if unused) so it can't be referenced again"
+  ],
+  "critical_code_review_comments": ["The boot loader's background image is a large external PNG. A local webp copy would paint faster on the first frame."],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A", "frontend": "100% (after frontend restart)"},
+  "seed_data_creation": "none",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Christmas boot bg is verified via curl grep '134ffc87' on served HTML, plus a Playwright route delaying **/static/js/** to inspect #cx-boot. public/ edits need a frontend restart."
+}
