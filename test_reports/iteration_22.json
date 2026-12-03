@@ -1,0 +1,16 @@
+{
+  "summary": "Retest of the pseudo-fullscreen stacking bug on Live.jsx (desktop 1920x1080). Setup: fullscreenEnabled and webkitFullscreenEnabled both overridden to false with add_init_script, and /api/live/now mocked with flower.mp4 (next must be an array). With the fix, the ancestor class switches to z-[10000] while pseudoFs is on and back to z-10 afterwards. In pseudo mode, elementFromPoint at (960,30), (1900,10), (30,30), (1880,980), (1700,1000) and (960,540), plus the live-fullscreen button at (1886,1050), all land inside [data-fullscreen=pseudo]. Nothing from the NavBar, xmas lights, widget-chat or the PLUS promo is on top. Before entering, (960,30) was nav-Cinema and (1886,1050) was widget-chat, which confirms the overlays existed. A real mouse click on the exit button leaves pseudo mode, and so does Escape. Afterwards the NavBar is on top again at (960,30) and body overflow is restored to ''. The bug is FIXED.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "The test note matters: Chromium exposes webkitFullscreenEnabled, so overriding only fullscreenEnabled still takes the real fullscreen path. This is because toggleFullscreen uses `document.fullscreenEnabled || document.webkitFullscreenEnabled`. That behaviour is fine on iPhone, where both are falsy."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A", "frontend": "100%"},
+  "seed_data_creation": "None (page.route mock only)",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "For the pseudo-fullscreen test, override BOTH Document.prototype.fullscreenEnabled and webkitFullscreenEnabled to false. In the /api/live/now mock, next must be an array, otherwise Live crashes into the ErrorBoundary. Login: admin@cartoonix.ro / CartoonixAdmin2026!"
+}
