@@ -1,0 +1,26 @@
+{
+  "summary": "Frontend-only test of the Live TV fullscreen fix (Live.jsx). /api/live/now was mocked with Playwright page.route (ep1 flower.mp4, then ep2 flower.mp4?ep=2 / flower.webm). REAL FULLSCREEN (headless Chromium allowed it): after clicking live-fullscreen, document.fullscreenElement is the player container DIV, not the <video>. Ep1 ended, ep2 loaded and played (events: ended, emptied, loadedmetadata, play). fullscreenElement stayed set the whole time, there was only one fullscreenchange (to true), exitFullscreen was called 0 times, and live-video was the same DOM node. The fullscreen button exits fullscreen. PSEUDO FALLBACK (document.fullscreenEnabled overridden to false): the container gets data-fullscreen='pseudo', a 1920x1080 rect at 0,0, and body overflow hidden. It survives the episode change (same node, src changed). Escape exits, and the fullscreen button exits too. NORMAL LAYOUT is unchanged: rounded-[22px] (22px radius), aspect ratio 1.778, ring and shadow. BUG FOUND: in pseudo-fullscreen, the global NavBar, xmas lights and floating promo/Live Chat popup are drawn ON TOP of the player.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Live.jsx pseudo-fullscreen container", "issue": "The NavBar (fixed z-50), the xmas lights garland and the bottom-right floating popup (Live Chat / Cartoonix PLUS promo) are drawn on top of the pseudo-fullscreen player. elementFromPoint(960,30) returns the NavBar, not the player, and the popup sits over the bottom-right controls where the live-fullscreen exit button is (~1886,1050). RCA: the player's ancestor `div.relative.z-10.pt-20...` (line ~381) creates its own stacking context, so the player's z-[9999] only applies inside that z-10 layer. Fix: render the player into a portal when pseudoFs is on, or raise the ancestor's z-index above every global overlay while pseudoFs is active (e.g. a body class that hides NavBar, snow/lights and popups). This mainly affects iPhone users, the exact audience of this fix.", "selector": "[data-fullscreen=pseudo]", "priority": "HIGH"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [],
+  "action_items": [
+    "Make pseudo-fullscreen sit above the NavBar, xmas lights and floating chat/promo popups: use a portal, or lift the z-10 ancestor's stacking context / hide the overlays while pseudoFs is on. Then check that elementFromPoint(center-top) hits the player and that the bottom-right fullscreen button isn't covered."
+  ],
+  "critical_code_review_comments": [
+    "toggleFullscreen: when the container is in real fullscreen, exiting relies on document.fullscreenElement. That's fine, but there is no fullscreenchange listener, so the fullscreen icon never changes between enter and exit states (cosmetic).",
+    "When requestFullscreen rejects, pseudo mode switches on asynchronously. That's acceptable."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A", "frontend": "90% (all requested behaviours pass; pseudo-fullscreen stacking bug)"},
+  "seed_data_creation": "None. All live data was mocked via page.route.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Mock **/api/live/now* with page.route. To end an episode fast, set video.currentTime = duration - 0.3. Headless Chromium accepts the real Fullscreen API on the container. For the pseudo test, override Document.prototype.fullscreenEnabled to false with add_init_script. Login: admin@cartoonix.ro / CartoonixAdmin2026!",
+  "rca of the issue": "The original bug (fullscreen lost on episode change) is fixed: fullscreen is now on the container, and the video stays mounted between episodes. Remaining issue: the pseudo-fullscreen z-index is limited by the parent's z-10 stacking context."
+}

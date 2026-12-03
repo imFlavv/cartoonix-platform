@@ -378,7 +378,7 @@ const Live = () => {
 
       <NavBar />
 
-      <div className="relative z-10 pt-20 pb-12 px-3 sm:px-5 lg:px-8 max-w-[1440px] mx-auto">
+      <div className={`relative ${pseudoFs ? "z-[10000]" : "z-10"} pt-20 pb-12 px-3 sm:px-5 lg:px-8 max-w-[1440px] mx-auto`}>
         <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-5">
           {/* ===================== LEFT: player + info + schedule ===================== */}
           <div className="min-w-0 space-y-5">
