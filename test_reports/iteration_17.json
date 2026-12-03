@@ -1,0 +1,23 @@
+{
+  "summary": "Bug fix check: limited-edition frames robin-wreath and autumn-cat now show up in Settings after being bought. As admin, both were bought through the /lobby/rewards UI (POST /shop/purchase 200 both times, NIX 500->400, buttons switch to 'Deținut', success toast shown). In Settings > Personalizare > 'Alege ramă avatar' the dialog lists 8 frames, including Pălăria cu Lună, Coronița cu Măcăleandru and Pisica de Toamnă. robin-wreath and autumn-cat are unlocked. witch-moon, witch-hat, pumpkin-ring and zombie-hands are locked. Picking robin-wreath and then autumn-cat calls PUT /auth/avatar-frame (200 both times), shows the frame on the Settings profile avatar and the chat preview avatar, and the frame is still there after reload. Clicking locked witch-moon shows the 'Rama e blocată' toast and sends no request. The backend returns 403 for witch-moon and 400 for an invalid frame and for buying an owned frame again. Pytest: 5 of 5 passed.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/lobby/rewards Ediție Limitată", "issues": ["Item titles are cut off heavily ('RAMĂ…'), so the user cannot tell the frames apart without looking at the picture. A tooltip or two-line title would help."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_avatar_frames_shop.py", "/app/test_reports/pytest/avatar_frames.xml"],
+  "action_items": ["Optional: let the Ediție Limitată item titles show more text"],
+  "critical_code_review_comments": [
+    "The frame list and the locked set are defined in both backend/server.py and frontend constants.js/Settings.jsx. This duplication caused the bug. Serve the frame list, with a locked flag, from the backend, or derive LOCKED from SHOP_CATALOG, so new shop frames cannot be missed again.",
+    "The navbar avatar does not use AvatarFrame, so the frame shows only in Settings, chat and the public profile. This is existing behaviour and was not part of this fix."
+  ],
+  "updated_files": ["/app/backend/tests/test_avatar_frames_shop.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "None. Changes to the admin account (data we did not create): bought frame_robin_wreath and frame_autumn_cat for 100 NIX in total (balance now 400), and frames_unlocked now holds both frames. avatar_frame was reset to null, its original value.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Admin now owns robin-wreath and autumn-cat and does not own witch-moon. The frame picker opens with data-testid=open-avatar-frame-picker on the tab-chat tab. Run pytest with the default pytest.ini (xdist), not -p no:xdist."
+}
