@@ -9,7 +9,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   User, CreditCard, Bell, LogOut, ChevronRight, Wand2, Sparkles,
-  MessageSquare, Tv, Clock, ShieldCheck, Lock, Palette, Camera, Trash2,
+  MessageSquare, Clock, ShieldCheck, Lock, Palette, Camera, Trash2,
   Type, Check, Crown, Shield, Eye, RotateCcw, Save,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -322,34 +322,6 @@ const Settings = () => {
                       Vezi planul PLUS <ChevronRight className="h-4 w-4" />
                     </button>
                   )}
-                </div>
-              </div>
-            </div>
-
-            {/* TV APP */}
-            <div data-testid="sub-tv-card" className={`bg-[#0f0f0f] border rounded-2xl p-6 mb-5 ${user?.plus ? "border-[#ffcc00]/40" : "border-white/10"}`}>
-              <div className="flex items-start gap-4">
-                <div className="h-12 w-12 rounded-xl bg-[#ec1c24]/15 border border-[#ec1c24]/40 flex items-center justify-center shrink-0">
-                  <Tv className="h-6 w-6 text-[#ec1c24]" />
-                </div>
-                <div className="flex-1">
-                  <div className="flex flex-wrap items-center gap-2 mb-1">
-                    <h3 className="font-display text-2xl">Aplicație TV</h3>
-                    {user?.plus ? (
-                      <span className="px-2 py-0.5 rounded-full bg-[#22c55e]/15 border border-[#22c55e]/40 text-[10px] font-bold uppercase tracking-wider text-[#22c55e] flex items-center gap-1">
-                        <ShieldCheck className="h-3 w-3" /> Activ
-                      </span>
-                    ) : (
-                      <span className="px-2 py-0.5 rounded-full bg-white/5 border border-white/15 text-[10px] font-bold uppercase tracking-wider text-white/60">
-                        Inactiv
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-sm text-white/60">
-                    {user?.plus
-                      ? "Poți urmări Cartoonix direct pe televizor prin aplicația noastră dedicată."
-                      : "Vizionează Cartoonix pe televizor. Inclus în abonamentul PLUS."}
-                  </p>
                 </div>
               </div>
             </div>

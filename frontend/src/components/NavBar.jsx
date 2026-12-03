@@ -315,11 +315,6 @@ export const NavBar = () => {
                   <DropdownMenuItem data-testid="menu-shop" onClick={() => navigate("/lobby/rewards")} className="cursor-pointer focus:bg-white/10">
                     <ShoppingBag className="h-4 w-4 mr-2" /> Recompense
                   </DropdownMenuItem>
-                  {user.plus && (
-                    <DropdownMenuItem data-testid="menu-tv-account" onClick={() => navigate("/cont-tv")} className="cursor-pointer focus:bg-white/10 text-[#ffcc00]">
-                      <Tv className="h-4 w-4 mr-2" /> Cont Cartoonix TV
-                    </DropdownMenuItem>
-                  )}
                   {user.role === "admin" && (
                     <DropdownMenuItem data-testid="menu-admin" onClick={() => navigate("/admin")} className="cursor-pointer focus:bg-white/10">
                       <Shield className="h-4 w-4 mr-2" /> Admin

@@ -44,7 +44,6 @@ import PaymentCancel from "@/pages/PaymentCancel";
 import Donate from "@/pages/Donate";
 import Shop from "@/pages/Shop";
 import MySupport from "@/pages/MySupport";
-import TvAccount from "@/pages/TvAccount";
 import CastTest from "@/pages/CastTest";
 import Changelog from "@/pages/Changelog";
 import Feedback from "@/pages/Feedback";
@@ -136,7 +135,6 @@ function App() {
             <Route path="/changelog" element={<Changelog />} />
             <Route path="/feedback" element={<ProtectedRoute><Feedback /></ProtectedRoute>} />
             <Route path="/support" element={<ProtectedRoute><MySupport /></ProtectedRoute>} />
-            <Route path="/cont-tv" element={<ProtectedRoute><TvAccount /></ProtectedRoute>} />
             <Route path="/land" element={<ProtectedRoute><Suspense fallback={<div className="h-screen flex items-center justify-center bg-[#63b7e4] text-white/80">Se încarcă Cartoonix Land...</div>}><Land /></Suspense></ProtectedRoute>} />
             <Route path="/halloween" element={<ProtectedRoute><Suspense fallback={<div className="h-screen flex items-center justify-center bg-[#120a1e] text-white/70">Se încarcă evenimentul...</div>}><Halloween /></Suspense></ProtectedRoute>} />
             <Route path="/live" element={<ProtectedRoute><Suspense fallback={<div className="h-screen flex items-center justify-center bg-[#0a0a0a] text-white/70">Se pornește Cartoonix TV...</div>}><Live /></Suspense></ProtectedRoute>} />

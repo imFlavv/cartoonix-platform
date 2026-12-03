@@ -18,7 +18,6 @@ export const UPDATES = [
     ],
     fixed: [
       "Probleme de episoade duplicate sau triplicate",
-      "Probleme de sincronizare Jellyfin / TV",
       "Probleme de afișare a programului LIVE",
     ],
     comingNext: [

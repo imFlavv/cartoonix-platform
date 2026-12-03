@@ -1,6 +1,6 @@
 import { useNavigate } from "react-router-dom";
 import {
-  Check, Shield, Tv, MessageSquareHeart, Sparkles, User as UserIcon,
+  Check, Shield, MessageSquareHeart, Sparkles, User as UserIcon,
   Rocket, ListMusic, Headphones, Trophy, Download, Crown,
 } from "lucide-react";
 import { NavBar } from "@/components/NavBar";
@@ -16,12 +16,6 @@ const PERKS = [
     title: "Badge exclusiv",
     desc: "Un badge auriu vizibil peste tot în platforma Cartoonix — lângă numele tău în chat, comentarii și profil.",
     color: "#ffcc00",
-  },
-  {
-    icon: Tv,
-    title: "Aplicație TV",
-    desc: "Vizionează Cartoonix direct pe televizorul tău Smart TV, prin aplicația dedicată.",
-    color: "#ec1c24",
   },
   {
     icon: MessageSquareHeart,

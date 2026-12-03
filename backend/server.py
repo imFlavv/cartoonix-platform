@@ -5558,6 +5558,8 @@ class JellyfinRegisterInput(BaseModel):
 
 @api_router.get("/jellyfin/status")
 async def jellyfin_status(user: dict = Depends(get_current_user)):
+    # Cartoonix TV accounts were discontinued.
+    raise HTTPException(status_code=410, detail="Contul Cartoonix TV nu mai este disponibil")
     if not user_is_plus(user):
         raise HTTPException(status_code=403, detail="Cartoonix TV este disponibil doar pentru membrii Cartoonix PLUS")
     email = user.get("email", "")
@@ -5569,6 +5571,8 @@ async def jellyfin_status(user: dict = Depends(get_current_user)):
 
 @api_router.post("/jellyfin/register")
 async def jellyfin_register(data: JellyfinRegisterInput, user: dict = Depends(get_current_user)):
+    # Cartoonix TV accounts were discontinued.
+    raise HTTPException(status_code=410, detail="Contul Cartoonix TV nu mai este disponibil")
     if not user_is_plus(user):
         raise HTTPException(status_code=403, detail="Cartoonix TV este disponibil doar pentru membrii Cartoonix PLUS")
     email = user.get("email", "")

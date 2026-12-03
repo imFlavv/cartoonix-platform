@@ -859,7 +859,7 @@ const Admin = () => {
                 <p className="text-sm text-white/50 mb-5">Apare pe pagina principală doar utilizatorilor care NU sunt PLUS. Comută switch-ul pentru a-l activa/dezactiva (dezactivat = șters de pe site).</p>
                 <div className="space-y-3">
                   <input data-testid="promo-title" value={promo.title || ""} onChange={(e) => setP("title", e.target.value)} placeholder="Titlu" className={input} />
-                  <textarea value={promo.message || ""} onChange={(e) => setP("message", e.target.value)} placeholder="Mesaj (ex: abonează-te acum și primești gratuit aplicația TV...)" rows={3} className={`${input} resize-none`} />
+                  <textarea value={promo.message || ""} onChange={(e) => setP("message", e.target.value)} placeholder="Mesaj (ex: abonează-te acum și primești badge-ul auriu...)" rows={3} className={`${input} resize-none`} />
                   <div className="grid grid-cols-2 gap-3">
                     <input data-testid="promo-price-old" value={promo.price_old || ""} onChange={(e) => setP("price_old", e.target.value)} placeholder="Preț vechi (ex: 80 RON)" className={input} />
                     <input data-testid="promo-price-new" value={promo.price_new || ""} onChange={(e) => setP("price_new", e.target.value)} placeholder="Preț nou (ex: 50 RON)" className={input} />

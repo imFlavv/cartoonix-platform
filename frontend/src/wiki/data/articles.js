@@ -28,8 +28,6 @@ export const WIKI_ARTICLES = [
       { type: "paragraph", text: "Din pagina principală poți naviga prin serialele disponibile, poți continua vizionarea de unde ai rămas și poți adăuga titluri la favorite." },
       { type: "heading", text: "Vizionare pe Cartoonix" },
       { type: "paragraph", text: "Desenele pot fi vizionate pe rând, episod cu episod, direct din browser, fără instalări suplimentare." },
-      { type: "heading", text: "Cartoonix pe TV" },
-      { type: "paragraph", text: "Cartoonix poate fi accesat și pe televizor prin aplicațiile și integrările disponibile, pentru o experiență asemănătoare unui canal clasic de desene." },
       { type: "heading", text: "Primii pași în comunitate" },
       { type: "list", items: [
         "Personalizează-ți profilul din Setări",
