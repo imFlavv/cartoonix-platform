@@ -46,5 +46,6 @@ def test_invalid_frame_rejected(client):
 
 
 def test_rebuy_owned_frame_rejected(client):
+    # frame_robin_wreath was retired from the shop in iteration 18 -> 404
     r = client.post(f"{BASE_URL}/api/shop/purchase", json={"item_id": "frame_robin_wreath"})
-    assert r.status_code == 400
+    assert r.status_code == 404

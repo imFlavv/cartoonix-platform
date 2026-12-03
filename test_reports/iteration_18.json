@@ -1,0 +1,14 @@
+{
+  "summary": "Tested the swap of winter limited-edition frames, backend and UI. Ediție Limitată shows only Avatar Halloween plus the 4 new frames (xmas lights, snowy pinecones, LOFI, snow leopard). Each is 50 NIX, buy once, and its preview loads (real APNG with an acTL chunk). Old frame keys are not listed and buying one returns 404. Bought xmas lights and snow leopard through the UI (NIX 400 -> 300, shown as 'Deținut'). The Settings picker lists the 4 new frames: the 2 bought ones are unlocked and LOFI and pinecones show a lock. Clicking a locked frame shows a toast and sends no request. Equipping xmas lights returns PUT 200, the overlay shows and it persists after reload. The retired frames robin-wreath and autumn-cat (owned) are listed and can be equipped. pumpkin-ring, zombie-hands and witch-moon are hidden. Equipping a new frame the user does not own returns 403. No bugs found.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/backend/tests/test_winter_frames_shop.py", "/app/backend/tests/test_avatar_frames_shop.py", "/app/test_reports/pytest/pytest_results_iter18.xml"],
+  "action_items": [],
+  "critical_code_review_comments": ["Long frame URLs are repeated in server.py (AVATAR_FRAMES, LOCKED_AVATAR_FRAMES, SHOP_CATALOG frame+img) and in constants.js. Consider putting them in one constant per frame to avoid drift."],
+  "updated_files": ["/app/backend/tests/test_winter_frames_shop.py (new)", "/app/backend/tests/test_avatar_frames_shop.py (test_rebuy_owned_frame_rejected now expects 404 because frame_robin_wreath was retired)"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "None. As requested, admin bought frame_xmas_lights and frame_snow_leopard (spent 100 NIX, now 300). Admin avatar_frame was set back to null (its original value) after testing.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Admin now owns robin-wreath, autumn-cat, xmas-lights (9cace94f...) and snow-leopard (1805bf3d...). LOFI and pinecones are not owned, so they are useful for 403 and locked tests. The frame picker is a dialog opened via data-testid=open-avatar-frame-picker on the Personalizare tab (tab-chat). It closes after a frame is selected."
+}
