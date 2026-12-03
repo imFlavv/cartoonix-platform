@@ -663,3 +663,43 @@ body.cx-no-avatar-frames .cx-avatar-frame-overlay {
 @media (prefers-reduced-motion: reduce) {
   .cx-site-snow { display: none; }
 }
+
+/* Hanging Christmas lights under the header */
+.xmas-lights {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  top: calc(100% - 3px);
+  height: 72px;
+  z-index: 1;
+  pointer-events: none;
+  overflow: visible;
+}
+.xmas-wire { position: absolute; inset: 0; overflow: visible; }
+.xmas-wire-line { fill: none; stroke: #1f3a24; stroke-width: 2; }
+.xmas-bulb {
+  position: absolute;
+  width: 8px;
+  height: 12px;
+  margin-left: -4px;
+  margin-top: 1px;
+  border-radius: 50% 50% 50% 50% / 40% 40% 60% 60%;
+  background: var(--bulb);
+  box-shadow: 0 2px 10px 2px var(--bulb);
+  animation: xmas-twinkle 1.8s ease-in-out infinite alternate;
+}
+.xmas-bulb::before {
+  content: "";
+  position: absolute;
+  top: -4px;
+  left: 1px;
+  width: 6px;
+  height: 5px;
+  border-radius: 2px;
+  background: #4a4a4a;
+}
+@keyframes xmas-twinkle {
+  0% { opacity: 1; filter: brightness(1.15); }
+  100% { opacity: 0.35; filter: brightness(0.7); box-shadow: 0 1px 3px 0 var(--bulb); }
+}
+@media (prefers-reduced-motion: reduce) { .xmas-bulb { animation: none; } }

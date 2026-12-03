@@ -3,7 +3,7 @@ import { api } from "@/lib/api";
 import { NavBar } from "@/components/NavBar";
 import { HeroBanner } from "@/components/HeroBanner";
 import { ContentCarousel } from "@/components/ContentCarousel";
-import { LOGO_TRANSPARENT, CHANNELS } from "@/data/constants";
+import { CHANNELS } from "@/data/constants";
 import { OnlineCounter } from "@/components/OnlineCounter";
 import { AnnouncementBar } from "@/components/AnnouncementBar";
 import PromoPopup from "@/components/PromoPopup";
@@ -96,7 +96,6 @@ const Home = () => {
       )}
 
       <footer className="border-t border-white/10 px-4 md:px-12 py-10">
-        <img src={LOGO_TRANSPARENT} alt="Cartoonix" className="h-10 mb-4" />
         <p className="text-sm text-white/40 max-w-md">
           Cartoonix — biblioteca ta cu desenele copilăriei de pe Cartoon Network, Jetix, Minimax și Boomerang.
         </p>
