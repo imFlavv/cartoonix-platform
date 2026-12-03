@@ -92,13 +92,14 @@ const Spin = () => {
   const [result, setResult] = useState(null);
   const [reel, setReel] = useState({ cards: makeFiller(REEL_LEN), target: null, id: 0 });
   const [finished, setFinished] = useState(false);
+  const [enabled, setEnabled] = useState(null);
 
   const trackRef = useRef(null);
   const vpRef = useRef(null);
   const busyRef = useRef(false);
 
   const load = useCallback(() => {
-    api.get("/spin").then((res) => setSpins(res.data.spins || 0)).catch(() => {});
+    api.get("/spin").then((res) => { setSpins(res.data.spins || 0); setEnabled(res.data.enabled !== false); }).catch(() => setEnabled(false));
     api.get("/points/me").then((res) => setPoints(res.data.points || 0)).catch(() => {});
   }, []);
 
@@ -210,6 +211,21 @@ const Spin = () => {
     }
     pill.animate([{ transform: "scale(1)" }, { transform: "scale(1.28)" }, { transform: "scale(1)" }], { duration: 520, easing: "ease-out" });
   };
+
+  if (enabled === false) {
+    return (
+      <div className="min-h-screen bg-[#0a0a0a] text-white">
+        <NavBar />
+        <div className="pt-32 px-4 flex justify-center" data-testid="spin-unavailable">
+          <div className="max-w-md w-full text-center rounded-3xl border border-white/10 bg-[#0f0f0f] p-8">
+            <div className="text-5xl mb-4">🎡</div>
+            <h1 className="font-display text-3xl mb-2">Roata norocului nu este disponibilă</h1>
+            <p className="text-white/60">Roata norocului nu este disponibilă momentan. Revino mai târziu!</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#0a0a0a] text-white overflow-hidden">

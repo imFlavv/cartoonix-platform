@@ -313,6 +313,8 @@ PREMIUM_AVATARS = {
 # Avatars that must be unlocked (bought / earned) before a user can equip them.
 LIMITED_AVATARS = {
     "/halloween/avatar-scarecrow.gif",
+    "/xmas/avatar-snowman.svg",
+    "/xmas/avatar-squirtle.svg",
 }
 
 # Avatar frames (decorative overlay on top of the avatar circle). Free for all users.
@@ -1292,9 +1294,12 @@ SHOP_CATALOG = {
     "key_5": {"category": "key", "title": "5× Mystery Box Key", "cost": 75, "kind": "keys", "keys": 5,
               "desc": "Cinci chei pentru Mystery Box.", "img": "/nix/key.png",
               "limit": 3, "window_hours": 24},
-    "avatar_halloween": {"category": "limited", "title": "Avatar Halloween", "cost": 50, "kind": "avatar",
-                         "avatar": "/halloween/avatar-scarecrow.gif", "desc": "Avatar exclusiv de Halloween. Ediție limitată.",
-                         "img": "/halloween/avatar-scarecrow.gif", "limit": 1, "window_hours": 0},
+    "avatar_xmas_snowman": {"category": "limited", "title": "Avatar: Omul de Zăpadă", "cost": 50, "kind": "avatar",
+                            "avatar": "/xmas/avatar-snowman.svg", "desc": "Avatar animat de Crăciun cu un om de zăpadă vesel. Ediție limitată.",
+                            "img": "/xmas/avatar-snowman.svg", "limit": 1, "window_hours": 0},
+    "avatar_xmas_squirtle": {"category": "limited", "title": "Avatar: Squirtle de Crăciun", "cost": 50, "kind": "avatar",
+                             "avatar": "/xmas/avatar-squirtle.svg", "desc": "Avatar animat de Crăciun cu Squirtle și bastonaș. Ediție limitată.",
+                             "img": "/xmas/avatar-squirtle.svg", "limit": 1, "window_hours": 0},
     "frame_xmas_lights": {"category": "limited", "title": "Ramă: Instalația de Crăciun", "cost": 50, "kind": "frame",
         "frame": "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/9cace94f7bcc0595_animated.png",
         "desc": "Ramă avatar animată cu beculețe de Crăciun colorate. Ediție limitată.", "img": "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/9cace94f7bcc0595_animated.png", "limit": 1, "window_hours": 0},
@@ -1779,12 +1784,14 @@ def _segment_index_for(key: str) -> int:
 async def get_spin(user: dict = Depends(get_current_user)):
     fresh = await find_user_by_id(uid_of(user)) or user
     segments = [{"label": s["label"], "color": s["color"], "text": s["text"]} for s in SPIN_SEGMENTS]
-    return {"spins": int(fresh.get("spins", 0)), "segments": segments}
+    return {"spins": int(fresh.get("spins", 0)), "segments": segments, "enabled": await _spin_enabled()}
 
 
 @api_router.post("/spin")
 async def do_spin(user: dict = Depends(get_current_user)):
     from pymongo import ReturnDocument
+    if not await _spin_enabled():
+        raise HTTPException(status_code=403, detail="Roata norocului nu este disponibilă momentan.")
     # atomically consume one spin (guards against double-spend / no spins)
     updated = await db.users.find_one_and_update(
         {"_id": user["_id"], "spins": {"$gte": 1}},
@@ -4574,6 +4581,27 @@ async def set_maintenance(data: MaintenanceInput, admin: dict = Depends(require_
     await db.settings.update_one(
         {"key": "maintenance"},
         {"$set": {"key": "maintenance", "enabled": data.enabled, "updated_at": datetime.now(timezone.utc).isoformat()}},
+        upsert=True,
+    )
+    return {"enabled": data.enabled}
+
+
+# ---------- /spin page availability (off by default) ----------
+async def _spin_enabled() -> bool:
+    s = await db.settings.find_one({"key": "spin_page"})
+    return bool(s and s.get("enabled"))
+
+
+@api_router.get("/settings/spin-page")
+async def get_spin_page():
+    return {"enabled": await _spin_enabled()}
+
+
+@api_router.post("/admin/spin-page")
+async def set_spin_page(data: MaintenanceInput, admin: dict = Depends(require_admin)):
+    await db.settings.update_one(
+        {"key": "spin_page"},
+        {"$set": {"key": "spin_page", "enabled": data.enabled, "updated_at": datetime.now(timezone.utc).isoformat()}},
         upsert=True,
     )
     return {"enabled": data.enabled}

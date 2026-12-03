@@ -42,6 +42,7 @@ const Admin = () => {
   const [suggestions, setSuggestions] = useState([]);
   const [editingShow, setEditingShow] = useState(null);
   const [maintenance, setMaintenance] = useState(false);
+  const [spinPage, setSpinPage] = useState(false);
   const [visionPage, setVisionPage] = useState(false);
   const [playersDisabled, setPlayersDisabled] = useState(false);
   const [avatarFrames, setAvatarFrames] = useState(true);
@@ -82,6 +83,7 @@ const Admin = () => {
     load();
     loadSuggestions();
     api.get("/settings/maintenance").then((res) => setMaintenance(res.data.enabled)).catch(() => {});
+    api.get("/settings/spin-page").then((res) => setSpinPage(!!res.data.enabled)).catch(() => {});
     api.get("/settings/vision-page").then((res) => setVisionPage(res.data.enabled)).catch(() => {});
     api.get("/settings/players").then((res) => setPlayersDisabled(!!res.data.disabled)).catch(() => {});
     api.get("/settings/ui").then((res) => setAvatarFrames(res.data.avatar_frames_enabled !== false)).catch(() => {});
@@ -153,6 +155,16 @@ const Admin = () => {
     }
   };
   const setDW = (k, v) => setDonateWidget((w) => ({ ...w, [k]: v }));
+
+  const toggleSpinPage = async (val) => {
+    try {
+      await api.post("/admin/spin-page", { enabled: val });
+      setSpinPage(val);
+      toast.success(val ? "Roata norocului (/spin) este ACTIVĂ" : "Roata norocului (/spin) a fost dezactivată");
+    } catch {
+      toast.error("Eroare");
+    }
+  };
 
   const toggleMaintenance = async (val) => {
     try {
@@ -703,6 +715,18 @@ const Admin = () => {
                     <p className={`text-xs ${maintenance ? "text-[#ec1c24]" : "text-[#22c55e]"}`}>{maintenance ? "ACTIVĂ - utilizatorii nu au acces" : "Inactivă - platforma funcționează normal"}</p>
                   </div>
                   <Switch data-testid="maintenance-toggle" checked={maintenance} onCheckedChange={toggleMaintenance} />
+                </div>
+              </div>
+
+              <div className="bg-[#0f0f0f] border border-white/10 rounded-2xl p-6" data-testid="spin-page-card">
+                <h2 className="font-display text-2xl mb-1">🎡 Roata norocului (/spin)</h2>
+                <p className="text-sm text-white/50 mb-5">Când e dezactivată, pagina /spin afișează mesajul că nu este disponibilă momentan și nimeni nu poate roti.</p>
+                <div className="flex items-center justify-between p-4 rounded-xl bg-white/5">
+                  <div>
+                    <p className="font-semibold">Pagina /spin disponibilă</p>
+                    <p className={`text-xs ${spinPage ? "text-[#22c55e]" : "text-[#ec1c24]"}`}>{spinPage ? "ACTIVĂ - utilizatorii pot roti" : "Indisponibilă - se afișează mesajul"}</p>
+                  </div>
+                  <Switch data-testid="spin-page-toggle" checked={spinPage} onCheckedChange={toggleSpinPage} />
                 </div>
               </div>
 
