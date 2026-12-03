@@ -32,7 +32,7 @@ import { AvatarFrame } from "@/components/AvatarFrame";
 import { AVATAR_SEEDS, PREMIUM_AVATARS, AVATAR_FRAMES } from "@/data/constants";
 import { isSnowEnabled, setSnowEnabled } from "@/components/SiteSnow";
 
-const LOCKED_AVATAR_FRAMES = new Set(["/frames/witch-hat.png", "/frames/pumpkin-ring.png", "/frames/zombie-hands.png"]);
+const LOCKED_AVATAR_FRAMES = new Set(["/frames/witch-hat.png", "/frames/pumpkin-ring.png", "/frames/zombie-hands.png", "/frames/witch-moon.png", "/frames/robin-wreath.png", "/frames/autumn-cat.png"]);
 
 const Card = ({ icon: Icon, title, subtitle, children }) => (
   <div className="bg-[#0f0f0f] border border-white/10 rounded-2xl p-6 mb-5">

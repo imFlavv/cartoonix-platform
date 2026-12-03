@@ -48,6 +48,9 @@ export const AVATAR_FRAMES = [
   { id: "/frames/fire-ring.png", name: "Cercul de Foc" },
   { id: "/frames/dragon-ring.png", name: "Cercul de Dragon" },
   { id: "/frames/zombie-hands.png", name: "Mâinile Zombie" },
+  { id: "/frames/witch-moon.png", name: "Pălăria cu Lună" },
+  { id: "/frames/robin-wreath.png", name: "Coronița cu Măcăleandru" },
+  { id: "/frames/autumn-cat.png", name: "Pisica de Toamnă" },
 ];
 
 export const CHANNELS = ["Cartoon Network", "Jetix", "Minimax", "Boomerang"];
