@@ -33,6 +33,8 @@ export const AVATAR_SEEDS = [
   "/avatars/pumpkin-robot.png",
   // Christmas — Buttercup with winter hat (free for everyone)
   "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/a72a60019c75d028_FjegF4-XEBMZtim.webp",
+  // Christmas — Bubbles tangled in lights (free for everyone)
+  "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/d3dcfe6e6719b868_image.png",
 ];
 
 // Premium avatars - only for Cartoonix PLUS members. Animated GIFs with pastel backgrounds.

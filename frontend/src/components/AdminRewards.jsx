@@ -232,6 +232,7 @@ export const AdminRewards = () => {
                   <th className="py-2 pr-3">Recompensă</th>
                   <th className="py-2 pr-3">Scop</th>
                   <th className="py-2 pr-3">Utilizări</th>
+                  <th className="py-2 pr-3">Folosit de</th>
                   <th className="py-2 pr-3">Stare</th>
                   <th className="py-2 pr-3"></th>
                 </tr>
@@ -243,6 +244,21 @@ export const AdminRewards = () => {
                     <td className="py-2.5 pr-3">{v.type === "plus" ? <span className="text-[#ffcc00] font-semibold">PLUS pe viață</span> : v.type === "keys" ? <span className="text-[#ff7a18] font-semibold">{v.keys} chei</span> : <span className="text-[#c084fc] font-semibold">{v.points} NIX</span>}</td>
                     <td className="py-2.5 pr-3 text-white/60">{v.scope === "specific" ? `Specific: ${v.target_email || "—"}` : `Universal${v.max_uses ? ` (max ${v.max_uses})` : ""}`}</td>
                     <td className="py-2.5 pr-3 text-white/60">{v.used_count || 0}{v.scope === "specific" ? "/1" : v.max_uses ? `/${v.max_uses}` : ""}</td>
+                    <td className="py-2.5 pr-3 text-white/70 text-xs" data-testid={`voucher-users-${v.code}`}>
+                      {(v.redemptions || []).length === 0 ? (
+                        <span className="text-white/30">—</span>
+                      ) : (
+                        <div className="flex flex-col gap-1 max-h-24 overflow-y-auto">
+                          {v.redemptions.map((r, i) => (
+                            <span key={`${r.user_id}-${i}`} title={r.redeemed_at ? new Date(r.redeemed_at).toLocaleString("ro-RO") : ""}>
+                              <span className="text-white font-medium">{r.user_name || "—"}</span>
+                              {r.user_email ? <span className="text-white/40"> · {r.user_email}</span> : null}
+                              {r.redeemed_at ? <span className="text-white/30"> · {new Date(r.redeemed_at).toLocaleDateString("ro-RO")}</span> : null}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </td>
                     <td className="py-2.5 pr-3">{v.active ? <span className="text-[#22c55e]">Activ</span> : <span className="text-white/40">Inactiv</span>}</td>
                     <td className="py-2.5 pr-3">
                       <button data-testid={`voucher-toggle-${v.code}`} onClick={() => toggleVoucher(v.code)} className="inline-flex items-center gap-1 text-white/50 hover:text-white text-xs" title={v.active ? "Dezactivează" : "Activează"}>

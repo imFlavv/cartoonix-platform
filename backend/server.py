@@ -1963,8 +1963,15 @@ async def admin_create_voucher(data: VoucherCreate, admin: dict = Depends(requir
 @api_router.get("/admin/vouchers")
 async def admin_list_vouchers(admin: dict = Depends(require_admin)):
     docs = await db.vouchers.find({}).sort("created_at", -1).to_list(500)
+    codes = [d.get("code") for d in docs]
+    by_code = {}
+    async for r in db.voucher_redemptions.find(
+        {"code": {"$in": codes}}, {"_id": 0, "code": 1, "user_id": 1, "user_name": 1, "user_email": 1, "redeemed_at": 1}
+    ).sort("redeemed_at", -1):
+        by_code.setdefault(r["code"], []).append({k: r.get(k) for k in ("user_id", "user_name", "user_email", "redeemed_at")})
     for d in docs:
         d.pop("_id", None)
+        d["redemptions"] = by_code.get(d.get("code"), [])
     return docs
 
 
