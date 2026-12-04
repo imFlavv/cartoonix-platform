@@ -112,7 +112,7 @@ export const AdminRewards = () => {
       {/* Create voucher */}
       <div className="bg-[#141414] border border-[#ec1c24]/30 rounded-2xl p-6">
         <h2 className="font-display text-2xl mb-1 flex items-center gap-2"><Gift className="h-6 w-6 text-[#ec1c24]" /> Creează voucher</h2>
-        <p className="text-sm text-white/50 mb-5">Generează un cod de forma <code className="text-white/70">XXX-XXX-XXX</code> care oferă acces PLUS, NIX sau chei Mystery Box. Poate fi universal (mai mulți utilizatori) sau specific unui utilizator.</p>
+        <p className="text-sm text-white/50 mb-5">Generează un cod de forma <code className="text-white/70">XXX-XXX-XXX</code> care oferă acces PLUS, NIX sau Event Keys. Poate fi universal (mai mulți utilizatori) sau specific unui utilizator.</p>
         <div className="grid md:grid-cols-2 gap-4">
           <div className="space-y-3">
             <div>
@@ -137,7 +137,7 @@ export const AdminRewards = () => {
             )}
             {form.type === "keys" && (
               <div>
-                <label className="text-xs text-white/50 mb-1 block">Câte chei Mystery Box oferă</label>
+                <label className="text-xs text-white/50 mb-1 block">Câte Event Keys oferă</label>
                 <input data-testid="voucher-keys" type="number" min="1" value={form.keys} onChange={(e) => set("keys", e.target.value)} className={input} placeholder="Ex: 5" />
                 <p className="text-[11px] text-white/30 mt-1">Cheile se folosesc în /spin pentru a deschide Mystery Box.</p>
               </div>
@@ -176,7 +176,7 @@ export const AdminRewards = () => {
         {lastCreated && (
           <div data-testid="voucher-created" className="mt-4 flex items-center justify-between gap-3 rounded-xl bg-black/40 border border-[#ffcc00]/40 px-4 py-3">
             <div>
-              <p className="text-xs text-white/50">Cod generat ({lastCreated.type === "plus" ? "Acces PLUS pe viață" : lastCreated.type === "keys" ? `${lastCreated.keys} chei Mystery Box` : `${lastCreated.points} NIX`}):</p>
+              <p className="text-xs text-white/50">Cod generat ({lastCreated.type === "plus" ? "Acces PLUS pe viață" : lastCreated.type === "keys" ? `${lastCreated.keys} Event Keys` : `${lastCreated.points} NIX`}):</p>
               <CopyCode code={lastCreated.code} />
             </div>
           </div>

@@ -77,7 +77,7 @@ export const AdminMembers = () => {
   };
 
   const grantSpins = async (u) => {
-    const raw = window.prompt(`Câte chei Mystery Box îi oferi lui ${u.name || u.email}?`, "1");
+    const raw = window.prompt(`Câte Event Keys îi oferi lui ${u.name || u.email}?`, "1");
     if (raw === null) return;
     const count = parseInt(raw, 10);
     if (!count || count < 1) return toast.error("Introdu un număr valid (min. 1)");
@@ -89,7 +89,7 @@ export const AdminMembers = () => {
   };
 
   const grantSpinsAll = async () => {
-    const raw = window.prompt("Câte chei Mystery Box oferi TUTUROR utilizatorilor?", "1");
+    const raw = window.prompt("Câte Event Keys oferi TUTUROR utilizatorilor?", "1");
     if (raw === null) return;
     const count = parseInt(raw, 10);
     if (!count || count < 1) return toast.error("Introdu un număr valid (min. 1)");
@@ -209,7 +209,7 @@ export const AdminMembers = () => {
                 <td className="px-4 py-3">
                   <div className="flex items-center justify-end gap-1">
                     <button data-testid={`edit-user-${u.id}`} onClick={() => setEditing({ ...u, newPassword: "" })} title="Editează" className="h-8 w-8 flex items-center justify-center rounded-lg hover:bg-white/10"><Pencil className="h-4 w-4" /></button>
-                    <button data-testid={`grant-spins-${u.id}`} onClick={() => grantSpins(u)} title="Oferă chei Mystery Box" className="h-8 w-8 flex items-center justify-center rounded-lg hover:bg-white/10"><KeyIcon className="h-4 w-4" /></button>
+                    <button data-testid={`grant-spins-${u.id}`} onClick={() => grantSpins(u)} title="Oferă Event Keys" className="h-8 w-8 flex items-center justify-center rounded-lg hover:bg-white/10"><KeyIcon className="h-4 w-4" /></button>
                     <button data-testid={`ban-user-${u.id}`} onClick={() => patch(u, { banned: !u.banned }, u.banned ? "Deblocat" : "Cont banat")} title={u.banned ? "Deblochează" : "Banează"} className="h-8 w-8 flex items-center justify-center rounded-lg hover:bg-white/10">
                       {u.banned ? <ShieldCheck className="h-4 w-4 text-[#22c55e]" /> : <Ban className="h-4 w-4 text-[#ec1c24]" />}
                     </button>

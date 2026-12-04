@@ -72,7 +72,7 @@ const Feedback = () => {
       const { data } = await api.post("/feedback", { answers });
       setSubmitted(true);
       setJustDone(true);
-      toast.success(`Mulțumim! Ai primit ${data.reward.points} NIX și ${data.reward.keys} cheie Mystery Box! 🎉`);
+      toast.success(`Mulțumim! Ai primit ${data.reward.points} NIX și ${data.reward.keys} Event Key! 🎉`);
       refreshUser?.();
     } catch (e) {
       toast.error(formatApiErrorDetail(e?.response?.data?.detail) || "Eroare la trimitere");

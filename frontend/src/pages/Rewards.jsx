@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
+import { REWARDS_BG_CHRISTMAS } from "@/data/constants";
 import { useNavigate } from "react-router-dom";
 import { NavBar } from "@/components/NavBar";
 import { api, formatApiErrorDetail } from "@/lib/api";
@@ -105,7 +106,7 @@ const Rewards = () => {
       const { data: res } = await api.post("/rewards/redeem-code", { code: code.trim() });
       if (res.granted?.type === "plus") toast.success("Felicitări! Ai primit acces Cartoonix PLUS pe viață! 👑");
       else if (res.granted?.type === "points") toast.success(`Ai primit ${res.granted.points} NIX!`);
-      else if (res.granted?.type === "keys") toast.success(`Ai primit ${res.granted.keys} ${res.granted.keys === 1 ? "cheie" : "chei"} Mystery Box! 🔑`);
+      else if (res.granted?.type === "keys") toast.success(`Ai primit ${res.granted.keys} ${res.granted.keys === 1 ? "Event Key" : "Event Keys"}! 🔑`);
       else toast.success("Cod valorificat!");
       setCode("");
       setPreview(null);
@@ -125,7 +126,7 @@ const Rewards = () => {
     setBuying(item.id);
     try {
       const { data: res } = await api.post("/shop/purchase", { item_id: item.id });
-      if (res.granted?.kind === "keys") toast.success(`Ai primit ${res.granted.keys} ${res.granted.keys === 1 ? "cheie" : "chei"} Mystery Box! 🔑`);
+      if (res.granted?.kind === "keys") toast.success(`Ai primit ${res.granted.keys} ${res.granted.keys === 1 ? "Event Key" : "Event Keys"}! 🔑`);
       else if (res.granted?.kind === "avatar") toast.success("Avatar deblocat! Îl poți pune din Setări → Personalizare. 🎃");
       else if (res.granted?.kind === "frame") toast.success("Ramă deblocată! O poți pune din Setări → Personalizare. ✨");
       else toast.success("Achiziție reușită!");
@@ -232,7 +233,7 @@ const Rewards = () => {
     <div className="min-h-screen bg-[#0a0a0a] text-white relative" data-testid="rewards-page">
       <div
         className="fixed inset-0 bg-cover bg-center"
-        style={{ backgroundImage: "url('/halloween/rewards-bg.jpg')" }}
+        style={{ backgroundImage: `url("${REWARDS_BG_CHRISTMAS}")` }}
       />
       <div className="fixed inset-0 bg-black/65" />
       <NavBar />
@@ -283,7 +284,7 @@ const Rewards = () => {
                 <section data-testid="shop-category-key">
                   <div className="flex items-center gap-2.5 mb-3">
                     <KeyIcon className="h-5 w-5" />
-                    <h2 className="font-display text-lg text-[#ff7a18]">Chei Mystery Box</h2>
+                    <h2 className="font-display text-lg text-[#ff7a18]">Event Keys</h2>
                   </div>
                   <div className="grid sm:grid-cols-2 gap-3">
                     {keyItems.map((item) => <ShopCard key={item.id} item={item} />)}

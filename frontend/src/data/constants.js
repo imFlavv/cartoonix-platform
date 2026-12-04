@@ -4,6 +4,8 @@ export const LOGO_AUTUMN = "/cartoonix-logo.webp";
 export const LOGO_CHRISTMAS = "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/feeb1df7fc3e9756_ChatGPT%20Image%20Aug%2026%2C%202026%2C%2004_14_07%20PM.png";
 export const AUTH_BG_WINTER = "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/9249245ffe73c311_Enchanted%20Winter%20Mountain%20Valley.png";
 export const XMAS_GIF = "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/9db74aeceabb39ba_Merry%20Christmas.gif";
+export const REWARDS_BG_CHRISTMAS = "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/d8140df50b214bcb_Magical%20Christmas%20Treasure%20Frame.png";
+export const SPIN_BG_CHRISTMAS = "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/a0d6b3d4612d6dc1_Snowy%20Christmas%20Fantasy%20Stage.png";
 export const CHAT_BG_CHRISTMAS = "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/d176b30cf71449e9_Enchanted%20Winter%20Castle%20Celebration.png";
 export const SPLASH_BG_CHRISTMAS = "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/134ffc87cc37e60b_ChatGPT%20Image%20Sep%209%2C%202026%2C%2007_23_15%20PM.png";
 

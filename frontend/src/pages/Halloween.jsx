@@ -122,7 +122,7 @@ const Halloween = () => {
             <div className="relative p-6 flex flex-col h-full min-h-[220px] justify-end">
               <KeyIcon className="h-8 w-8 mb-3" />
               <h3 className="font-display text-2xl mb-1">Cutia Misterioasă</h3>
-              <p className="text-white/60 text-sm max-w-sm">Folosește chei Mystery Box pentru șansa la NIX, dovleci, invitații PLUS și multe altele.</p>
+              <p className="text-white/60 text-sm max-w-sm">Folosește Event Keys pentru șansa la NIX, dovleci, invitații PLUS și multe altele.</p>
               <span className="inline-flex items-center gap-1.5 mt-4 text-[#ffcc00] font-bold text-sm">
                 Deschide cutia <ArrowRight className="h-4 w-4 group-hover:translate-x-1 transition-transform" />
               </span>
@@ -234,7 +234,7 @@ const Halloween = () => {
               <span className="h-9 w-9 rounded-xl bg-white/10 flex items-center justify-center shrink-0"><KeyIcon className="h-4.5 w-4.5" /></span>
               <div>
                 <p className="font-bold text-sm">Cutia Misterioasă</p>
-                <p className="text-white/60 text-sm mt-0.5">Cheile Mystery Box (câștigate din diverse activități) se folosesc în pagina Cutiei Misterioase pentru șansa la NIX, dovleci, chei extra sau invitații PLUS.</p>
+                <p className="text-white/60 text-sm mt-0.5">Event Keys (câștigate din diverse activități) se folosesc în pagina Cutiei Misterioase pentru șansa la NIX, dovleci, chei extra sau invitații PLUS.</p>
               </div>
             </div>
           </div>

@@ -1285,14 +1285,14 @@ REWARD_PRODUCTS = {
 # limit + window_hours: max `limit` purchases per rolling `window_hours` window
 # (window_hours = 0 means a lifetime limit, e.g. one-time avatars).
 SHOP_CATALOG = {
-    "key_1": {"category": "key", "title": "Mystery Box Key", "cost": 20, "kind": "keys", "keys": 1,
-              "desc": "O cheie pentru Mystery Box.", "img": "/nix/key.png",
+    "key_1": {"category": "key", "title": "Event Key", "cost": 20, "kind": "keys", "keys": 1,
+              "desc": "O cheie Event Key pentru evenimente.", "img": "/nix/key.png",
               "limit": 3, "window_hours": 24},
-    "key_3": {"category": "key", "title": "3× Mystery Box Key", "cost": 50, "kind": "keys", "keys": 3,
-              "desc": "Trei chei pentru Mystery Box.", "img": "/nix/key.png",
+    "key_3": {"category": "key", "title": "3× Event Key", "cost": 50, "kind": "keys", "keys": 3,
+              "desc": "Trei Event Keys pentru evenimente.", "img": "/nix/key.png",
               "limit": 3, "window_hours": 24},
-    "key_5": {"category": "key", "title": "5× Mystery Box Key", "cost": 75, "kind": "keys", "keys": 5,
-              "desc": "Cinci chei pentru Mystery Box.", "img": "/nix/key.png",
+    "key_5": {"category": "key", "title": "5× Event Key", "cost": 75, "kind": "keys", "keys": 5,
+              "desc": "Cinci Event Keys pentru evenimente.", "img": "/nix/key.png",
               "limit": 3, "window_hours": 24},
     "avatar_xmas_snowman": {"category": "limited", "title": "Avatar: Omul de Zăpadă", "cost": 50, "kind": "avatar",
                             "avatar": "/xmas/avatar-snowman.svg", "desc": "Avatar animat de Crăciun cu un om de zăpadă vesel. Ediție limitată.",
@@ -1573,7 +1573,7 @@ async def preview_code(body: RedeemCode, user: dict = Depends(get_current_user))
     elif vtype == "keys":
         n = int(v.get("keys", 0))
         reward["keys"] = n
-        reward["title"] = f"{n} {'Cheie' if n == 1 else 'Chei'} Mystery Box"
+        reward["title"] = f"{n} {'Event Key' if n == 1 else 'Event Keys'}"
         reward["desc"] = "Le folosești în /spin pentru a deschide cutii misterioase."
     else:
         reward["title"] = "Recompensă specială"
@@ -1750,7 +1750,7 @@ SPIN_PRIZES = [
     ("frame_witch", 3),
 ]
 SPIN_DEFAULT_WEIGHTS = {k: w for k, w in SPIN_PRIZES}
-SPIN_LABELS = {"retry": "Mai încearcă", "p5": "5 NIX", "key": "1 Cheie Mystery Box", "pumpkin": "1 Dovleac", "p10": "10 NIX", "p15": "15 NIX", "p50": "50 NIX", "plus": "Invitație PLUS", "avatar_special": "Avatar Halloween Special", "frame_witch": "Ramă: Pălărie de Vrăjitoare"}
+SPIN_LABELS = {"retry": "Mai încearcă", "p5": "5 NIX", "key": "1 Event Key", "pumpkin": "1 Dovleac", "p10": "10 NIX", "p15": "15 NIX", "p50": "50 NIX", "plus": "Invitație PLUS", "avatar_special": "Avatar Halloween Special", "frame_witch": "Ramă: Pălărie de Vrăjitoare"}
 _SPIN_POINTS = {"p5": 5, "p10": 10, "p15": 15, "p50": 50}
 SPIN_AVATAR_SPECIAL = "/avatars/halloween-castle-pumpkin.gif"
 SPIN_FRAME_WITCH = "/frames/witch-hat.png"
@@ -1784,13 +1784,13 @@ def _segment_index_for(key: str) -> int:
 async def get_spin(user: dict = Depends(get_current_user)):
     fresh = await find_user_by_id(uid_of(user)) or user
     segments = [{"label": s["label"], "color": s["color"], "text": s["text"]} for s in SPIN_SEGMENTS]
-    return {"spins": int(fresh.get("spins", 0)), "segments": segments, "enabled": await _spin_enabled()}
+    return {"spins": int(fresh.get("spins", 0)), "segments": segments, "enabled": (await _spin_enabled()) or user.get("role") == "admin", "admin_preview": user.get("role") == "admin" and not await _spin_enabled()}
 
 
 @api_router.post("/spin")
 async def do_spin(user: dict = Depends(get_current_user)):
     from pymongo import ReturnDocument
-    if not await _spin_enabled():
+    if not await _spin_enabled() and user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Roata norocului nu este disponibilă momentan.")
     # atomically consume one spin (guards against double-spend / no spins)
     updated = await db.users.find_one_and_update(

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, useCallback } from "react";
+import { SPIN_BG_CHRISTMAS } from "@/data/constants";
 import { useNavigate } from "react-router-dom";
 import { NavBar } from "@/components/NavBar";
 import { api } from "@/lib/api";
@@ -12,7 +13,7 @@ import { KeyIcon } from "@/components/KeyIcon";
 const PRIZES = {
   retry: { label: "Mai încearcă", short: "MAI ÎNCEARCĂ", img: null, color: "#8b8f98", tint: "rgba(139,143,152,0.16)", rarity: "COMUN" },
   p5:    { label: "5 NIX",  short: "5 NIX",  img: "/nix/coin.png", color: "#c084fc", tint: "rgba(168,85,247,0.12)", rarity: "COMUN" },
-  key:   { label: "1 Cheie Mystery Box", short: "1 CHEIE", img: "/nix/key.png", color: "#ffcc00", tint: "rgba(255,204,0,0.16)", rarity: "SPECIAL" },
+  key:   { label: "1 Event Key", short: "1 CHEIE", img: "/nix/key.png", color: "#ffcc00", tint: "rgba(255,204,0,0.16)", rarity: "SPECIAL" },
   pumpkin: { label: "1 Dovleac", short: "1 DOVLEAC", img: "/halloween/pumpkin-normal.png", color: "#ff7a18", tint: "rgba(255,122,24,0.18)", rarity: "EVENIMENT" },
   p10:   { label: "10 NIX", short: "10 NIX", img: "/nix/coin.png", color: "#c084fc", tint: "rgba(168,85,247,0.18)", rarity: "FOARTE RAR" },
   p15:   { label: "15 NIX", short: "15 NIX", img: "/nix/coin.png", color: "#c084fc", tint: "rgba(168,85,247,0.24)", rarity: "RAR" },
@@ -93,13 +94,14 @@ const Spin = () => {
   const [reel, setReel] = useState({ cards: makeFiller(REEL_LEN), target: null, id: 0 });
   const [finished, setFinished] = useState(false);
   const [enabled, setEnabled] = useState(null);
+  const [adminPreview, setAdminPreview] = useState(false);
 
   const trackRef = useRef(null);
   const vpRef = useRef(null);
   const busyRef = useRef(false);
 
   const load = useCallback(() => {
-    api.get("/spin").then((res) => { setSpins(res.data.spins || 0); setEnabled(res.data.enabled !== false); }).catch(() => setEnabled(false));
+    api.get("/spin").then((res) => { setSpins(res.data.spins || 0); setEnabled(res.data.enabled !== false); setAdminPreview(!!res.data.admin_preview); }).catch(() => setEnabled(false));
     api.get("/points/me").then((res) => setPoints(res.data.points || 0)).catch(() => {});
   }, []);
 
@@ -161,7 +163,7 @@ const Spin = () => {
           toast.success(`Ai câștigat ${data.result.points} NIX! 🎉`);
         } else if (data.result.type === "key") {
           setTimeout(playPoints, 160);
-          toast.success("Ai câștigat o Cheie Mystery Box! 🔑");
+          toast.success("Ai câștigat o Event Key! 🔑");
         } else if (data.result.type === "pumpkin") {
           setTimeout(playPoints, 160);
           toast.success("Ai câștigat un Dovleac! 🎃");
@@ -230,10 +232,15 @@ const Spin = () => {
   return (
     <div className="min-h-screen bg-[#0a0a0a] text-white overflow-hidden">
       <NavBar />
+      {adminPreview && (
+        <div data-testid="spin-admin-preview" className="fixed top-20 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full bg-[#ffcc00] text-black text-xs font-bold shadow-lg">
+          Mod admin: roata e dezactivată pentru utilizatori, dar tu o poți folosi.
+        </div>
+      )}
       {/* Halloween scenic background */}
       <div
         className="pointer-events-none fixed inset-0 bg-cover bg-center"
-        style={{ backgroundImage: "url('/halloween/spin-bg.jpg')" }}
+        style={{ backgroundImage: `url("${SPIN_BG_CHRISTMAS}")` }}
       />
       {/* darken + lateral shadows so content stays readable */}
       <div className="pointer-events-none fixed inset-0" style={{
@@ -242,12 +249,12 @@ const Spin = () => {
 
       <div className="relative pt-24 px-4 pb-16 max-w-4xl mx-auto text-center">
         <h1 className="font-display text-5xl md:text-7xl mb-2 tracking-wide">Deschide cutia</h1>
-        <p className="text-white/50 mb-8">Folosește o Cheie Mystery Box și descoperă ce premiu îți iese la iveală!</p>
+        <p className="text-white/50 mb-8">Folosește o Event Key și descoperă ce premiu îți iese la iveală!</p>
 
         {/* keys + points badges */}
         <div className="flex items-center justify-center gap-3 mb-8 flex-wrap">
           <span data-testid="spin-count" className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#141414] border border-[#ff7a18]/40 font-bold">
-            <KeyIcon className="h-4 w-4" /> {spins} <span className="text-white/50 font-normal">{spins === 1 ? "cheie" : "chei"} Mystery Box</span>
+            <KeyIcon className="h-4 w-4" /> {spins} <span className="text-white/50 font-normal">{spins === 1 ? "Event Key" : "Event Keys"}</span>
           </span>
           <span data-testid="spin-points" className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#141414] border border-white/10 font-bold">
             <NixCoin className="h-4 w-4" /> {points} <span className="text-white/50 font-normal">NIX</span>
@@ -295,7 +302,7 @@ const Spin = () => {
 
         {spins < 1 && !spinning && (
           <p data-testid="spin-empty" className="text-white/40 text-sm mt-4">
-            Nu ai nicio Cheie Mystery Box. Câștigă chei din evenimentul Halloween.
+            Nu ai nicio Event Key. Câștigă chei din evenimentul Halloween.
           </p>
         )}
       </div>
@@ -326,7 +333,7 @@ const Spin = () => {
                 <div className="mx-auto mb-4 h-20 w-20 rounded-full bg-[#ffcc00]/15 border border-[#ffcc00]/40 grid place-items-center">
                   <KeyIcon className="h-12 w-12" />
                 </div>
-                <h2 className="font-display text-3xl mb-2 text-[#ffcc00]">+1 Cheie Mystery Box!</h2>
+                <h2 className="font-display text-3xl mb-2 text-[#ffcc00]">+1 Event Key!</h2>
                 <p className="text-white/50">O poți folosi pentru încă o deschidere. Ai acum {spins} {spins === 1 ? "cheie" : "chei"}.</p>
               </>
             ) : result.type === "points" ? (
