@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { api, formatApiErrorDetail } from "@/lib/api";
 import { toast } from "sonner";
-import { Gift, Ticket, Crown, Copy, Check, Power, ClipboardList } from "lucide-react";
+import { Gift, Ticket, Crown, Copy, Check, Power, ClipboardList, Search, X } from "lucide-react";
 import { NixCoin } from "@/components/NixCoin";
 import { KeyIcon } from "@/components/KeyIcon";
 
@@ -38,6 +38,7 @@ export const AdminRewards = () => {
   const [lastCreated, setLastCreated] = useState(null);
   const [claimsPage, setClaimsPage] = useState(1);
   const [vouchersPage, setVouchersPage] = useState(1);
+  const [voucherQuery, setVoucherQuery] = useState("");
   const CLAIMS_PER_PAGE = 5;
   const VOUCHERS_PER_PAGE = 10;
 
@@ -93,9 +94,14 @@ export const AdminRewards = () => {
   };
 
   const claimsTotalPages = Math.max(1, Math.ceil(claims.length / CLAIMS_PER_PAGE));
-  const vouchersTotalPages = Math.max(1, Math.ceil(vouchers.length / VOUCHERS_PER_PAGE));
+  const vq = voucherQuery.trim().toLowerCase();
+  const filteredVouchers = !vq ? vouchers : vouchers.filter((v) =>
+    (v.code || "").toLowerCase().includes(vq) ||
+    (v.redemptions || []).some((r) => (r.user_name || "").toLowerCase().includes(vq) || (r.user_email || "").toLowerCase().includes(vq))
+  );
+  const vouchersTotalPages = Math.max(1, Math.ceil(filteredVouchers.length / VOUCHERS_PER_PAGE));
   const pagedClaims = claims.slice((claimsPage - 1) * CLAIMS_PER_PAGE, claimsPage * CLAIMS_PER_PAGE);
-  const pagedVouchers = vouchers.slice((vouchersPage - 1) * VOUCHERS_PER_PAGE, vouchersPage * VOUCHERS_PER_PAGE);
+  const pagedVouchers = filteredVouchers.slice((vouchersPage - 1) * VOUCHERS_PER_PAGE, vouchersPage * VOUCHERS_PER_PAGE);
 
   const Pager = ({ page, totalPages, onChange, testid }) => (
     totalPages > 1 ? (
@@ -221,8 +227,27 @@ export const AdminRewards = () => {
       <div className="bg-[#0f0f0f] border border-white/10 rounded-2xl p-6">
         <h2 className="font-display text-2xl mb-1 flex items-center gap-2"><Gift className="h-6 w-6 text-[#ec1c24]" /> Istoric vouchere</h2>
         <p className="text-sm text-white/50 mb-4">Toate codurile generate și câte utilizări au avut.</p>
+        {vouchers.length > 0 && (
+          <div className="relative mb-4 max-w-md">
+            <Search className="h-4 w-4 text-white/40 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              data-testid="voucher-search"
+              value={voucherQuery}
+              onChange={(e) => { setVoucherQuery(e.target.value); setVouchersPage(1); }}
+              placeholder="Caută după cod, nume sau email utilizator..."
+              className="w-full h-10 pl-9 pr-9 rounded-xl bg-white/5 border border-white/10 text-sm text-white placeholder:text-white/30 focus:outline-none focus:border-[#ec1c24]/60"
+            />
+            {voucherQuery && (
+              <button data-testid="voucher-search-clear" onClick={() => { setVoucherQuery(""); setVouchersPage(1); }} className="absolute right-3 top-1/2 -translate-y-1/2 text-white/40 hover:text-white" aria-label="Șterge căutarea">
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+        )}
         {vouchers.length === 0 ? (
           <p className="text-white/40 text-sm py-6 text-center">Niciun voucher creat încă.</p>
+        ) : filteredVouchers.length === 0 ? (
+          <p className="text-white/40 text-sm py-6 text-center" data-testid="voucher-search-empty">Niciun voucher găsit pentru „{voucherQuery}”.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm" data-testid="admin-vouchers-list">
