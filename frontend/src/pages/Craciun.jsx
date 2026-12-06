@@ -292,7 +292,7 @@ const Craciun = () => {
   return (
     <div className="min-h-screen relative text-white bg-[#0a0a0a]">
       <div className="fixed inset-0 bg-cover bg-center" style={{ backgroundImage: `url("${CHAT_BG_CHRISTMAS}")` }} />
-      <div className="fixed inset-0 bg-gradient-to-b from-black/50 via-black/60 to-black/85" />
+      <div className="fixed inset-0 bg-gradient-to-b from-black/50 to-transparent" />
       <NavBar />
       <div className="relative z-10 max-w-6xl mx-auto px-4 pt-28 pb-16" data-testid={`craciun-${section || "hub"}`}>
         <View />
