@@ -1738,7 +1738,6 @@ SPIN_SEGMENTS = [
     {"key": "key",   "label": "1 Cheie",    "color": "#4a3a0a", "text": "#ffe08a"},
     {"key": "letter","label": "1 Scrisoare", "color": "#5e1220", "text": "#ffd0d6"},
     {"key": "plus",  "label": "Invitație PLUS","color": "#5e1220", "text": "#ffd0d6"},
-    {"key": "avatar_special", "label": "Avatar Halloween","color": "#3a0a5e", "text": "#e0c7ff"},
     {"key": "avatar_santa", "label": "Avatar Moș Crăciun","color": "#5e0a1a", "text": "#ffd0d6"},
     {"key": "frame_cat", "label": "Ramă Pisicuța","color": "#5e2f0a", "text": "#ffcf9e"},
 ]
@@ -1753,15 +1752,13 @@ SPIN_PRIZES = [
     ("p15", 7),
     ("p50", 4),
     ("plus", 2),
-    ("avatar_special", 3),
     ("avatar_santa", 2),
     ("frame_cat", 2),
     ("frame_globe", 2),
 ]
 SPIN_DEFAULT_WEIGHTS = {k: w for k, w in SPIN_PRIZES}
-SPIN_LABELS = {"retry": "Mai încearcă", "p5": "5 NIX", "key": "1 Event Key", "letter": "1 Scrisoare de Crăciun", "p10": "10 NIX", "p15": "15 NIX", "p50": "50 NIX", "plus": "Invitație PLUS", "avatar_special": "Avatar Halloween Special", "avatar_santa": "Avatar Moș Crăciun (MITIC)", "frame_cat": "Ramă: Pisicuța Jucăușă (MITIC)", "frame_globe": "Ramă: Glob de Zăpadă (MITIC)"}
+SPIN_LABELS = {"retry": "Mai încearcă", "p5": "5 NIX", "key": "1 Event Key", "letter": "1 Scrisoare de Crăciun", "p10": "10 NIX", "p15": "15 NIX", "p50": "50 NIX", "plus": "Invitație PLUS", "avatar_santa": "Avatar Moș Crăciun (MITIC)", "frame_cat": "Ramă: Pisicuța Jucăușă (MITIC)", "frame_globe": "Ramă: Glob de Zăpadă (MITIC)"}
 _SPIN_POINTS = {"p5": 5, "p10": 10, "p15": 15, "p50": 50}
-SPIN_AVATAR_SPECIAL = "/avatars/halloween-castle-pumpkin.gif"
 SPIN_AVATAR_SANTA = "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/607eee3eb931246d_Magical%20Santa%20Avatar%20with%20Golden%20Sparkles.png"
 SPIN_FRAMES = {
     "frame_cat": ("https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/a7345c7f3c36ed9f_animated.png", "Ramă: Pisicuța Jucăușă"),
@@ -1851,17 +1848,6 @@ async def do_spin(user: dict = Depends(get_current_user)):
             "voucher_code": code, "created_at": now_iso, "fulfilled_at": now_iso,
         })
         result.update({"type": "plus", "voucher_code": code})
-    elif key == "avatar_special":
-        oid = ObjectId()
-        await db.reward_claims.insert_one({
-            "_id": oid, "id": str(oid), "user_id": uid,
-            "user_name": user_name(user), "user_email": user.get("email", ""),
-            "product_id": "spin_avatar_special", "product_title": "Avatar Halloween Special (roată)",
-            "cost": 0, "kind": "avatar_unlock", "status": "fulfilled",
-            "avatar_path": SPIN_AVATAR_SPECIAL, "unlocked": False,
-            "created_at": now_iso, "fulfilled_at": now_iso,
-        })
-        result.update({"type": "avatar", "avatar_path": SPIN_AVATAR_SPECIAL})
     elif key == "avatar_santa":
         await db.users.update_one({"_id": user["_id"]}, {"$addToSet": {"event_avatars": SPIN_AVATAR_SANTA}})
         oid = ObjectId()
