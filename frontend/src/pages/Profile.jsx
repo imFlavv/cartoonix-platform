@@ -14,6 +14,13 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { rankInfo } from "@/lib/roles";
 import { toast } from "sonner";
 
+const claimAvatarName = (c) => {
+  const id = c?.product_id || "";
+  if (id === "spin_avatar_santa") return "Avatar Moș Crăciun";
+  if (id === "spin_avatar_special" || (c?.avatar_path || "").includes("halloween")) return "Avatar Halloween";
+  return (c?.product_title || "Avatar special").replace(/\s*\(.*\)$/, "");
+};
+
 const formatTime = (sec) => {
   sec = Math.floor(sec || 0);
   const h = Math.floor(sec / 3600);
@@ -541,8 +548,8 @@ const Profile = () => {
                                   <Check className="h-3.5 w-3.5 text-black" />
                                 </span>
                               )}
-                              <img src={c.avatar_path} alt="Avatar Halloween Special" className="h-16 w-16 rounded-xl object-cover mb-2" />
-                              <p className="font-bold text-sm">Avatar Halloween</p>
+                              <img src={c.avatar_path} alt={claimAvatarName(c)} className="h-16 w-16 rounded-xl object-cover mb-2" />
+                              <p className="font-bold text-sm">{claimAvatarName(c)}</p>
                               <p className="text-xs text-[#c084fc]">{c.unlocked ? "Deblocat" : "Apasă pentru REVENDICĂ"}</p>
                             </button>
                           );
@@ -689,8 +696,8 @@ const Profile = () => {
                       <div className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm" data-testid="avatar-modal" onClick={() => setAvatarModal(null)}>
                         <div className="relative w-full max-w-sm bg-[#141414] border border-[#a855f7]/40 rounded-3xl p-8 text-center shadow-2xl" onClick={(e) => e.stopPropagation()}>
                           <button onClick={() => setAvatarModal(null)} data-testid="avatar-modal-close" className="absolute top-4 right-4 text-white/40 hover:text-white"><X className="h-5 w-5" /></button>
-                          <img src={avatarModal.avatar_path} alt="Avatar Halloween Special" className="mx-auto h-24 w-24 rounded-2xl object-cover mb-4 drop-shadow-[0_0_18px_rgba(168,85,247,0.5)]" />
-                          <h2 className="font-display text-2xl mb-1">Avatar Halloween Special</h2>
+                          <img src={avatarModal.avatar_path} alt={claimAvatarName(avatarModal)} className="mx-auto h-24 w-24 rounded-2xl object-cover mb-4 drop-shadow-[0_0_18px_rgba(168,85,247,0.5)]" />
+                          <h2 className="font-display text-2xl mb-1">{claimAvatarName(avatarModal)}</h2>
                           <p className="text-white/50 text-sm mb-5">Un avatar exclusiv câștigat la Cutia Misterioasă. Revendică-l ca să apară în Setări → Personalizare.</p>
                           {avatarModal.unlocked ? (
                             <button data-testid="avatar-go-settings" onClick={() => navigate("/settings")} className="w-full py-3 rounded-xl bg-[#22c55e] text-black font-bold hover:brightness-110 transition-colors">

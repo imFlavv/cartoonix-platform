@@ -1,0 +1,25 @@
+{
+  "summary": "Halloween + Santa avatars as SEPARATE /spin prizes: VERIFIED. Backend 5/5 pytest pass: GET /api/spin returns 13 segments incl. 'Avatar Halloween' AND 'Avatar Moș Crăciun'; spin-config has avatar_special(3), avatar_santa(2), letter, frame_cat, frame_globe. Forced avatar_special -> result {type:avatar,key:avatar_special,avatar_path:/avatars/halloween-castle-pumpkin.gif} + pending reward_claims (avatar_unlock, unlocked:false); claim-avatar unlocks into event_avatars, second claim -> 400. Forced avatar_santa -> Santa URL added directly to event_avatars. UI: reel shows both avatar cards with MITIC rarity (halloween gif + Santa image); Halloween modal 'Avatar Halloween Special! 🎃' + 'Vezi în inventar'; Santa modal 'MITIC' + 'Avatar Moș Crăciun! 🎅' + 'Vezi în Setări' (navigates /settings); REVENDICĂ from /profile?tab=rewards works. Weights restored exactly to defaults; spin-page toggle left OFF (admin_preview true).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Profile.jsx rewards inventory (reward-card-avatar ~L531-547) + avatarModal (~L688-695)", "issue": "Santa spin wins also create avatar_unlock claims (unlocked:true) and these render with hardcoded label 'Avatar Halloween' / alt 'Avatar Halloween Special' (image is Santa). Clicking opens modal titled 'Avatar Halloween Special'. Label should depend on avatar_path/product_id (e.g. 'Avatar Moș Crăciun').", "selector": "[data-testid='reward-card-avatar']", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [
+      {"flow": "Spin Halloween result -> 'Vezi în inventar'", "issue": "Navigates to /profile (default Favorites tab) instead of /profile?tab=rewards, so user doesn't see the claim directly (same for PLUS invite button).", "affected_selectors": ["[data-testid='spin-go-inventory']"]}
+    ],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_spin_halloween_santa.py", "/app/test_reports/pytest/pytest_iter23.xml"],
+  "action_items": [
+    "Profile.jsx: make avatar_unlock card + modal title dynamic (Santa vs Halloween) instead of hardcoded 'Avatar Halloween'",
+    "Spin.jsx: spin-go-inventory should navigate('/profile?tab=rewards')"
+  ],
+  "critical_code_review_comments": ["Each repeated avatar win creates a duplicate inventory card (admin now has several Halloween/Santa cards) — consider dedupe or not inserting a claim when already unlocked"],
+  "updated_files": ["/app/backend/tests/test_spin_halloween_santa.py"],
+  "success_rate": {"backend": "100%", "frontend": "90%"},
+  "seed_data_creation": "Admin used ~7 spins; created reward_claims for admin (Halloween/Santa avatar_unlock). Weights restored to {retry:12,p5:20,key:15,letter:25,p10:12,p15:7,p50:4,plus:2,avatar_special:3,avatar_santa:2,frame_cat:2,frame_globe:2}.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "pytest.ini adds xdist args; run single file with -c /dev/null --rootdir=/app/backend. Inventory is at /profile?tab=rewards. Admin spins ~38."
+}

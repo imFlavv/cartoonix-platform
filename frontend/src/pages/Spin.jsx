@@ -353,7 +353,7 @@ const Spin = () => {
                 </div>
                 <h2 className="font-display text-3xl mb-1">Invitație Cartoonix PLUS! 👑</h2>
                 <p className="text-white/50 mb-5">A fost adăugată în inventarul tău. O poți revendica pe contul tău sau dărui codul cuiva — direct din inventar.</p>
-                <button data-testid="spin-go-inventory" onClick={() => navigate("/profile")} className="w-full py-3 rounded-xl bg-[#a855f7] text-white font-bold hover:bg-[#9333ea] transition-colors">
+                <button data-testid="spin-go-inventory" onClick={() => navigate("/profile?tab=rewards")} className="w-full py-3 rounded-xl bg-[#a855f7] text-white font-bold hover:bg-[#9333ea] transition-colors">
                   Vezi în inventar
                 </button>
               </>
@@ -364,7 +364,7 @@ const Spin = () => {
                 </div>
                 <h2 className="font-display text-3xl mb-1 text-[#a855f7]">Avatar Halloween Special! 🎃</h2>
                 <p className="text-white/50 mb-5">A fost adăugat în inventarul tău. Apasă „REVENDICĂ" din inventar pentru a-l debloca în Setări → Personalizare.</p>
-                <button data-testid="spin-go-inventory" onClick={() => navigate("/profile")} className="w-full py-3 rounded-xl bg-[#a855f7] text-white font-bold hover:brightness-110 transition-colors">
+                <button data-testid="spin-go-inventory" onClick={() => navigate("/profile?tab=rewards")} className="w-full py-3 rounded-xl bg-[#a855f7] text-white font-bold hover:brightness-110 transition-colors">
                   Vezi în inventar
                 </button>
               </>
