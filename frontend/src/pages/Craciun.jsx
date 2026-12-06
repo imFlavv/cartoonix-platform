@@ -32,7 +32,7 @@ const Hub = () => (
     <img src={XMAS_GIF} alt="Crăciun Fericit" className="w-28 md:w-36 mx-auto drop-shadow-[0_10px_30px_rgba(0,0,0,0.6)]" />
     <h1 className="font-display text-5xl md:text-7xl mt-2 drop-shadow-[0_4px_24px_rgba(236,28,36,0.7)]">Crăciun pe Cartoonix</h1>
     <p className="mt-3 text-white/75 max-w-xl mx-auto">Alege unde vrei să mergi. 🎄</p>
-    <div className="mt-8 grid sm:grid-cols-2 gap-4 md:gap-6">
+    <div className="mt-8 grid sm:grid-cols-2 gap-4 md:gap-5 max-w-3xl mx-auto">
       {SECTIONS.map((s) => (
         <Link
           key={s.slug}
