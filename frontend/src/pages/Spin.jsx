@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, useCallback } from "react";
-import { SPIN_BG_CHRISTMAS } from "@/data/constants";
+import { SPIN_BG_CHRISTMAS, SPIN_SANTA_AVATAR, SPIN_FRAME_CAT, SPIN_FRAME_GLOBE, XMAS_LETTER_IMG } from "@/data/constants";
 import { useNavigate } from "react-router-dom";
 import { NavBar } from "@/components/NavBar";
 import { api } from "@/lib/api";
@@ -14,13 +14,14 @@ const PRIZES = {
   retry: { label: "Mai încearcă", short: "MAI ÎNCEARCĂ", img: null, color: "#8b8f98", tint: "rgba(139,143,152,0.16)", rarity: "COMUN" },
   p5:    { label: "5 NIX",  short: "5 NIX",  img: "/nix/coin.png", color: "#c084fc", tint: "rgba(168,85,247,0.12)", rarity: "COMUN" },
   key:   { label: "1 Event Key", short: "1 CHEIE", img: "/nix/key.png", color: "#ffcc00", tint: "rgba(255,204,0,0.16)", rarity: "SPECIAL" },
-  pumpkin: { label: "1 Dovleac", short: "1 DOVLEAC", img: "/halloween/pumpkin-normal.png", color: "#ff7a18", tint: "rgba(255,122,24,0.18)", rarity: "EVENIMENT" },
+  letter: { label: "1 Scrisoare", short: "1 SCRISOARE", img: XMAS_LETTER_IMG, color: "#ef4444", tint: "rgba(239,68,68,0.18)", rarity: "EVENIMENT" },
   p10:   { label: "10 NIX", short: "10 NIX", img: "/nix/coin.png", color: "#c084fc", tint: "rgba(168,85,247,0.18)", rarity: "FOARTE RAR" },
   p15:   { label: "15 NIX", short: "15 NIX", img: "/nix/coin.png", color: "#c084fc", tint: "rgba(168,85,247,0.24)", rarity: "RAR" },
   p50:   { label: "50 NIX", short: "50 NIX", img: "/nix/pile.png", color: "#d8b4fe", tint: "rgba(192,132,252,0.24)", rarity: "EPIC" },
   plus:  { label: "Invitație PLUS", short: "INVITAȚIE PLUS", img: "/nix/scroll.png", color: "#ffcc00", tint: "rgba(255,204,0,0.20)", rarity: "LEGENDAR" },
-  avatar_special: { label: "Avatar Halloween", short: "AVATAR SPECIAL", img: "/avatars/halloween-castle-pumpkin.gif", color: "#ef4444", tint: "rgba(239,68,68,0.22)", rarity: "MITIC" },
-  frame_witch: { label: "Ramă: Pălărie Vrăjitoare", short: "RAMĂ VRĂJITOARE", img: "/frames/witch-hat.png", color: "#22c55e", tint: "rgba(34,197,94,0.22)", rarity: "MITIC" },
+  avatar_santa: { label: "Avatar Moș Crăciun", short: "AVATAR MOȘ CRĂCIUN", img: SPIN_SANTA_AVATAR, color: "#ef4444", tint: "rgba(239,68,68,0.22)", rarity: "MITIC" },
+  frame_cat: { label: "Ramă: Pisicuța Jucăușă", short: "RAMĂ PISICUȚA", img: SPIN_FRAME_CAT, color: "#f97316", tint: "rgba(249,115,22,0.22)", rarity: "MITIC" },
+  frame_globe: { label: "Ramă: Glob de Zăpadă", short: "RAMĂ GLOB", img: SPIN_FRAME_GLOBE, color: "#38bdf8", tint: "rgba(56,189,248,0.22)", rarity: "MITIC" },
 };
 const PRIZE_KEYS = Object.keys(PRIZES);
 
@@ -164,18 +165,18 @@ const Spin = () => {
         } else if (data.result.type === "key") {
           setTimeout(playPoints, 160);
           toast.success("Ai câștigat o Event Key! 🔑");
-        } else if (data.result.type === "pumpkin") {
+        } else if (data.result.type === "letter") {
           setTimeout(playPoints, 160);
-          toast.success("Ai câștigat un Dovleac! 🎃");
+          toast.success("Ai câștigat o Scrisoare de Crăciun! ✉️");
         } else if (data.result.type === "plus") {
           setTimeout(playLegendary, 180);
           toast.success("Ai câștigat o Invitație Cartoonix PLUS! 👑");
         } else if (data.result.type === "avatar") {
           setTimeout(playLegendary, 180);
-          toast.success("Ai câștigat un Avatar Halloween Special! 🎃👑");
+          toast.success("Ai câștigat Avatarul MITIC Moș Crăciun! 🎅👑");
         } else if (data.result.type === "frame") {
           setTimeout(playLegendary, 180);
-          toast.success("Ai câștigat Rama: Pălărie de Vrăjitoare! 🎃✨");
+          toast.success(`Ai câștigat ${data.result.frame_title || "o ramă MITICĂ"}! ✨`);
         }
       }, SPIN_MS + 250);
     } catch (err) {
@@ -237,7 +238,7 @@ const Spin = () => {
           Mod admin: roata e dezactivată pentru utilizatori, dar tu o poți folosi.
         </div>
       )}
-      {/* Halloween scenic background */}
+      {/* Christmas scenic background */}
       <div
         className="pointer-events-none fixed inset-0 bg-cover bg-center"
         style={{ backgroundImage: `url("${SPIN_BG_CHRISTMAS}")` }}
@@ -302,7 +303,7 @@ const Spin = () => {
 
         {spins < 1 && !spinning && (
           <p data-testid="spin-empty" className="text-white/40 text-sm mt-4">
-            Nu ai nicio Event Key. Câștigă chei din evenimentul Halloween.
+            Nu ai nicio Event Key. Câștigă chei din magazinul de recompense sau din evenimente.
           </p>
         )}
       </div>
@@ -320,13 +321,13 @@ const Spin = () => {
                 <h2 className="font-display text-3xl mb-2">Mai încearcă!</h2>
                 <p className="text-white/50">N-a fost de data asta. Mai ai {spins} {spins === 1 ? "cheie" : "chei"}.</p>
               </>
-            ) : result.type === "pumpkin" ? (
+            ) : result.type === "letter" ? (
               <>
-                <div className="mx-auto mb-4 h-24 w-24 grid place-items-center">
-                  <img src="/halloween/pumpkin-normal.png" alt="Dovleac" className="h-24 w-24 object-contain drop-shadow-[0_0_18px_rgba(255,122,24,0.5)]" />
+                <div className="flex justify-center mb-4">
+                  <img src={XMAS_LETTER_IMG} alt="Scrisoare de Crăciun" className="h-24 w-24 object-contain drop-shadow-[0_0_18px_rgba(239,68,68,0.5)]" />
                 </div>
-                <h2 className="font-display text-3xl mb-2 text-[#ff7a18]">+1 Dovleac! 🎃</h2>
-                <p className="text-white/50">Dovleacul a fost adăugat în inventarul tău de Halloween.</p>
+                <h2 className="font-display text-3xl mb-2 text-[#ef4444]">+1 Scrisoare de Crăciun! ✉️</h2>
+                <p className="text-white/50">Scrisoarea a fost păstrată în contul tău. O vei putea folosi în curând!</p>
               </>
             ) : result.type === "key" ? (
               <>
@@ -357,23 +358,25 @@ const Spin = () => {
               </>
             ) : result.type === "avatar" ? (
               <>
-                <div className="mx-auto mb-4 h-24 w-24 rounded-2xl overflow-hidden border border-[#ef4444]/50 shadow-[0_0_24px_rgba(239,68,68,0.5)]">
-                  <img src="/avatars/halloween-castle-pumpkin.gif" alt="Avatar Halloween Special" className="h-24 w-24 object-cover" />
+                <div className="mx-auto mb-4 h-24 w-24 rounded-full overflow-hidden border-2 border-[#ef4444]/60 shadow-[0_0_24px_rgba(239,68,68,0.5)]">
+                  <img src={result.avatar_path || SPIN_SANTA_AVATAR} alt="Avatar Moș Crăciun" className="h-24 w-24 object-cover" />
                 </div>
-                <h2 className="font-display text-3xl mb-1 text-[#ef4444]">Avatar Halloween Special! 🎃</h2>
-                <p className="text-white/50 mb-5">A fost adăugat în inventarul tău. Apasă „REVENDICĂ" din inventar pentru a-l debloca în Setări → Personalizare.</p>
-                <button data-testid="spin-go-inventory" onClick={() => navigate("/profile")} className="w-full py-3 rounded-xl bg-[#ef4444] text-white font-bold hover:bg-[#dc2626] transition-colors">
-                  Vezi în inventar
+                <p className="text-[11px] font-bold tracking-[0.2em] text-[#ef4444] mb-1">MITIC</p>
+                <h2 className="font-display text-3xl mb-1 text-[#ef4444]">Avatar Moș Crăciun! 🎅</h2>
+                <p className="text-white/50 mb-5">Avatarul a fost deblocat. Îl poți echipa din Setări → Personalizare.</p>
+                <button data-testid="spin-go-settings" onClick={() => navigate("/settings")} className="w-full py-3 rounded-xl bg-[#ef4444] text-white font-bold hover:bg-[#dc2626] transition-colors">
+                  Vezi în Setări
                 </button>
               </>
             ) : (
               <>
-                <div className="mx-auto mb-4 h-24 w-24 rounded-2xl overflow-hidden border border-[#22c55e]/50 shadow-[0_0_24px_rgba(34,197,94,0.5)] bg-black">
-                  <img src="/frames/witch-hat.png" alt="Ramă Pălărie de Vrăjitoare" className="h-24 w-24 object-contain" />
+                <div className="mx-auto mb-4 h-24 w-24 rounded-2xl overflow-hidden border border-[#38bdf8]/50 shadow-[0_0_24px_rgba(56,189,248,0.5)] bg-black">
+                  <img src={result.frame_path} alt={result.frame_title || "Ramă"} className="h-24 w-24 object-contain" />
                 </div>
-                <h2 className="font-display text-3xl mb-1 text-[#22c55e]">Ramă: Pălărie de Vrăjitoare! 🎃</h2>
+                <p className="text-[11px] font-bold tracking-[0.2em] text-[#38bdf8] mb-1">MITIC</p>
+                <h2 className="font-display text-3xl mb-1 text-[#38bdf8]">{result.frame_title || "Ramă MITICĂ"}! ✨</h2>
                 <p className="text-white/50 mb-5">Rama a fost deblocată. O poți activa din Setări → Personalizare → Alege ramă avatar.</p>
-                <button data-testid="spin-go-settings" onClick={() => navigate("/settings")} className="w-full py-3 rounded-xl bg-[#22c55e] text-white font-bold hover:bg-[#16a34a] transition-colors">
+                <button data-testid="spin-go-settings" onClick={() => navigate("/settings")} className="w-full py-3 rounded-xl bg-[#38bdf8] text-black font-bold hover:brightness-110 transition-colors">
                   Vezi în Setări
                 </button>
               </>

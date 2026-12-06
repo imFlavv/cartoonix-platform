@@ -244,6 +244,7 @@ def serialize_user(doc: dict) -> dict:
         "event_avatars": doc.get("event_avatars", []),
         "avatar_frame": doc.get("avatar_frame"),
         "frames_unlocked": doc.get("frames_unlocked", []),
+        "xmas_letters": int(doc.get("xmas_letters", 0) or 0),
         "hide_widgets": bool(doc.get("hide_widgets", False)) if user_is_plus(doc) else False,
         "status": doc.get("status", "active"),
         "rejection_reason": doc.get("rejection_reason"),
@@ -315,6 +316,7 @@ LIMITED_AVATARS = {
     "/halloween/avatar-scarecrow.gif",
     "/xmas/avatar-snowman.svg",
     "/xmas/avatar-squirtle.svg",
+    "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/607eee3eb931246d_Magical%20Santa%20Avatar%20with%20Golden%20Sparkles.png",
 }
 
 # Avatar frames (decorative overlay on top of the avatar circle). Free for all users.
@@ -331,6 +333,8 @@ AVATAR_FRAMES = {
     "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/2388f12772a3abc0_animated.png",
     "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/bbb577b34d856dca_animated.png",
     "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/1805bf3da20fdbe0_animated.png",
+    "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/a7345c7f3c36ed9f_animated.png",
+    "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/356e18061d77dc96_animated.png",
 }
 
 # Frames that must be unlocked (won at /spin or bought in /lobby/rewards) before equipping.
@@ -345,6 +349,8 @@ LOCKED_AVATAR_FRAMES = {
     "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/2388f12772a3abc0_animated.png",
     "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/bbb577b34d856dca_animated.png",
     "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/1805bf3da20fdbe0_animated.png",
+    "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/a7345c7f3c36ed9f_animated.png",
+    "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/356e18061d77dc96_animated.png",
 }
 
 
@@ -1724,36 +1730,41 @@ async def claim_avatar_reward(data: ClaimAvatarInput, user: dict = Depends(get_c
 SPIN_SEGMENTS = [
     {"key": "retry", "label": "Mai încearcă", "color": "#3a2a12", "text": "#f0d8a8"},
     {"key": "p5",    "label": "5 NIX",     "color": "#1f4d3a", "text": "#c9ffe6"},
-    {"key": "retry", "label": "Mai încearcă", "color": "#2a1f3a", "text": "#e0cbff"},
+    {"key": "frame_globe", "label": "Ramă Glob de Zăpadă", "color": "#12405e", "text": "#e0f2ff"},
     {"key": "p10",   "label": "10 NIX",    "color": "#12405e", "text": "#c7e9ff"},
     {"key": "p15",   "label": "15 NIX",    "color": "#5e3a12", "text": "#ffe0b8"},
     {"key": "retry", "label": "Mai încearcă", "color": "#3a1220", "text": "#ffc7d6"},
     {"key": "p50",   "label": "50 NIX",    "color": "#5e5012", "text": "#fff3b0"},
     {"key": "key",   "label": "1 Cheie",    "color": "#4a3a0a", "text": "#ffe08a"},
-    {"key": "pumpkin","label": "1 Dovleac",  "color": "#5e2f0a", "text": "#ffcf9e"},
+    {"key": "letter","label": "1 Scrisoare", "color": "#5e1220", "text": "#ffd0d6"},
     {"key": "plus",  "label": "Invitație PLUS","color": "#5e1220", "text": "#ffd0d6"},
-    {"key": "avatar_special", "label": "Avatar Halloween","color": "#3a0a5e", "text": "#e0c7ff"},
-    {"key": "frame_witch", "label": "Ramă Vrăjitoare","color": "#1a3a0a", "text": "#d4ffb8"},
+    {"key": "avatar_santa", "label": "Avatar Moș Crăciun","color": "#3a0a5e", "text": "#e0c7ff"},
+    {"key": "frame_cat", "label": "Ramă Pisicuța","color": "#5e2f0a", "text": "#ffcf9e"},
 ]
 
-# prize key -> (weight, points). "plus", "key", "pumpkin" and "retry" handled specially.
+# prize key -> weight. "plus", "key", "letter", "retry" and mythic cosmetics handled specially.
 SPIN_PRIZES = [
     ("retry", 12),
     ("p5", 20),
     ("key", 15),
-    ("pumpkin", 25),
+    ("letter", 25),
     ("p10", 12),
     ("p15", 7),
     ("p50", 4),
     ("plus", 2),
-    ("avatar_special", 3),
-    ("frame_witch", 3),
+    ("avatar_santa", 2),
+    ("frame_cat", 2),
+    ("frame_globe", 2),
 ]
 SPIN_DEFAULT_WEIGHTS = {k: w for k, w in SPIN_PRIZES}
-SPIN_LABELS = {"retry": "Mai încearcă", "p5": "5 NIX", "key": "1 Event Key", "pumpkin": "1 Dovleac", "p10": "10 NIX", "p15": "15 NIX", "p50": "50 NIX", "plus": "Invitație PLUS", "avatar_special": "Avatar Halloween Special", "frame_witch": "Ramă: Pălărie de Vrăjitoare"}
+SPIN_LABELS = {"retry": "Mai încearcă", "p5": "5 NIX", "key": "1 Event Key", "letter": "1 Scrisoare de Crăciun", "p10": "10 NIX", "p15": "15 NIX", "p50": "50 NIX", "plus": "Invitație PLUS", "avatar_santa": "Avatar Moș Crăciun (MITIC)", "frame_cat": "Ramă: Pisicuța Jucăușă (MITIC)", "frame_globe": "Ramă: Glob de Zăpadă (MITIC)"}
 _SPIN_POINTS = {"p5": 5, "p10": 10, "p15": 15, "p50": 50}
-SPIN_AVATAR_SPECIAL = "/avatars/halloween-castle-pumpkin.gif"
-SPIN_FRAME_WITCH = "/frames/witch-hat.png"
+SPIN_AVATAR_SANTA = "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/607eee3eb931246d_Magical%20Santa%20Avatar%20with%20Golden%20Sparkles.png"
+SPIN_FRAMES = {
+    "frame_cat": ("https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/a7345c7f3c36ed9f_animated.png", "Ramă: Pisicuța Jucăușă"),
+    "frame_globe": ("https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/356e18061d77dc96_animated.png", "Ramă: Glob de Zăpadă"),
+}
+SPIN_LETTER_IMG = "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/bd52d7a84a64dcfc_Glossy%20Christmas%20Letter%20to%20Santa%20%281%29.png"
 
 
 async def _get_spin_weights() -> dict:
@@ -1817,10 +1828,9 @@ async def do_spin(user: dict = Depends(get_current_user)):
     elif key == "key":
         await db.users.update_one({"_id": user["_id"]}, {"$inc": {"spins": 1}})
         result.update({"type": "key", "keys": 1})
-    elif key == "pumpkin":
-        await _hw_doc(user)
-        await db.halloween.update_one({"user_id": uid_of(user)}, {"$inc": {"pumpkins": 1}})
-        result.update({"type": "pumpkin", "pumpkins": 1})
+    elif key == "letter":
+        await db.users.update_one({"_id": user["_id"]}, {"$inc": {"xmas_letters": 1}})
+        result.update({"type": "letter", "letters": 1})
     elif key == "plus":
         code = await _new_unique_voucher_code()
         await db.vouchers.insert_one({
@@ -1838,28 +1848,30 @@ async def do_spin(user: dict = Depends(get_current_user)):
             "voucher_code": code, "created_at": now_iso, "fulfilled_at": now_iso,
         })
         result.update({"type": "plus", "voucher_code": code})
-    elif key == "avatar_special":
+    elif key == "avatar_santa":
+        await db.users.update_one({"_id": user["_id"]}, {"$addToSet": {"event_avatars": SPIN_AVATAR_SANTA}})
         oid = ObjectId()
         await db.reward_claims.insert_one({
             "_id": oid, "id": str(oid), "user_id": uid,
             "user_name": user_name(user), "user_email": user.get("email", ""),
-            "product_id": "spin_avatar_special", "product_title": "Avatar Halloween Special (roată)",
+            "product_id": "spin_avatar_santa", "product_title": "Avatar Moș Crăciun (roată, MITIC)",
             "cost": 0, "kind": "avatar_unlock", "status": "fulfilled",
-            "avatar_path": SPIN_AVATAR_SPECIAL, "unlocked": False,
+            "avatar_path": SPIN_AVATAR_SANTA, "unlocked": True,
             "created_at": now_iso, "fulfilled_at": now_iso,
         })
-        result.update({"type": "avatar", "avatar_path": SPIN_AVATAR_SPECIAL})
-    elif key == "frame_witch":
-        await db.users.update_one({"_id": user["_id"]}, {"$addToSet": {"frames_unlocked": SPIN_FRAME_WITCH}})
+        result.update({"type": "avatar", "avatar_path": SPIN_AVATAR_SANTA})
+    elif key in SPIN_FRAMES:
+        fpath, ftitle = SPIN_FRAMES[key]
+        await db.users.update_one({"_id": user["_id"]}, {"$addToSet": {"frames_unlocked": fpath}})
         oid = ObjectId()
         await db.reward_claims.insert_one({
             "_id": oid, "id": str(oid), "user_id": uid,
             "user_name": user_name(user), "user_email": user.get("email", ""),
-            "product_id": "spin_frame_witch", "product_title": "Ramă: Pălărie de Vrăjitoare (roată)",
+            "product_id": f"spin_{key}", "product_title": f"{ftitle} (roată, MITIC)",
             "cost": 0, "kind": "frame_unlock", "status": "fulfilled",
-            "frame_path": SPIN_FRAME_WITCH, "created_at": now_iso, "fulfilled_at": now_iso,
+            "frame_path": fpath, "created_at": now_iso, "fulfilled_at": now_iso,
         })
-        result.update({"type": "frame", "frame_path": SPIN_FRAME_WITCH})
+        result.update({"type": "frame", "frame_path": fpath, "frame_title": ftitle})
 
     await db.spin_history.insert_one({
         "user_id": uid, "key": key, "result": result.get("type"),

@@ -60,6 +60,8 @@ export const AVATAR_FRAMES = [
   { id: "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/2388f12772a3abc0_animated.png", name: "Crenguțe cu Conuri", locked: true },
   { id: "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/bbb577b34d856dca_animated.png", name: "Căști LOFI", locked: true },
   { id: "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/1805bf3da20fdbe0_animated.png", name: "Leopardul Zăpezilor", locked: true },
+  { id: "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/a7345c7f3c36ed9f_animated.png", name: "Pisicuța Jucăușă (MITIC)", locked: true },
+  { id: "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/356e18061d77dc96_animated.png", name: "Glob de Zăpadă (MITIC)", locked: true },
   { id: "/frames/pumpkin-ring.png", name: "Cercul Dovlecilor", locked: true, retired: true },
   { id: "/frames/zombie-hands.png", name: "Mâinile Zombie", locked: true, retired: true },
   { id: "/frames/witch-moon.png", name: "Pălăria cu Lună", locked: true, retired: true },
@@ -82,3 +84,8 @@ export const SOCIALS = [
   { key: "youtube", url: "https://www.youtube.com/@CartoonixRO" },
   { key: "tiktok", url: "https://www.tiktok.com/@cartoonixro" },
 ];
+
+export const SPIN_SANTA_AVATAR = "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/607eee3eb931246d_Magical%20Santa%20Avatar%20with%20Golden%20Sparkles.png";
+export const SPIN_FRAME_CAT = "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/a7345c7f3c36ed9f_animated.png";
+export const SPIN_FRAME_GLOBE = "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/356e18061d77dc96_animated.png";
+export const XMAS_LETTER_IMG = "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/bd52d7a84a64dcfc_Glossy%20Christmas%20Letter%20to%20Santa%20%281%29.png";
