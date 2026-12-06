@@ -17,6 +17,7 @@ import { AdminDonations } from "@/components/AdminDonations";
 import { AdminDesktopApp } from "@/components/AdminDesktopApp";
 import { AdminFeedback } from "@/components/AdminFeedback";
 import { AdminSpin } from "@/components/AdminSpin";
+import { AdminXmas } from "@/components/AdminXmas";
 import { CinemaAdmin } from "@/components/CinemaAdmin";
 import { AdminStats } from "@/components/AdminStats";
 import { AdminPendingAccounts } from "@/components/AdminPendingAccounts";
@@ -445,6 +446,9 @@ const Admin = () => {
             </TabsTrigger>
             <TabsTrigger value="donations" data-testid="admin-tab-donations" className="data-[state=active]:bg-[#ec1c24] data-[state=active]:text-white">
               <HandCoins className="h-4 w-4 mr-2" /> Donații
+            </TabsTrigger>
+            <TabsTrigger value="xmas" data-testid="admin-tab-xmas" className="data-[state=active]:bg-[#ec1c24] data-[state=active]:text-white">
+              🎄 Scrisori & Crăciun
             </TabsTrigger>
             <TabsTrigger value="spin" data-testid="admin-tab-spin" className="data-[state=active]:bg-[#ec1c24] data-[state=active]:text-white">
               <Gift className="h-4 w-4 mr-2" /> Mystery Box
@@ -978,6 +982,10 @@ const Admin = () => {
 
           <TabsContent value="donations">
             <AdminDonations />
+          </TabsContent>
+
+          <TabsContent value="xmas">
+            <AdminXmas />
           </TabsContent>
 
           <TabsContent value="spin">

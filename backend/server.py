@@ -1024,6 +1024,12 @@ async def _fulfill_session(session_id: str):
                     "session_id": session_id,
                     "created_at": datetime.now(timezone.utc).isoformat(),
                 })
+        elif product == "xmas_charity":
+            # Charity donation: no in-app benefit, just mark the pledge as paid.
+            await db.xmas_donations.update_one(
+                {"session_id": session_id},
+                {"$set": {"status": "paid", "paid_at": datetime.now(timezone.utc).isoformat()}},
+            )
         else:
             await db.users.update_one({"_id": target["_id"]}, {"$set": {"subscription": "plus"}})
     except Exception as e:
@@ -1265,6 +1271,145 @@ async def create_donation(body: DonationRequest, request: Request, user: dict = 
         "updated_at": datetime.now(timezone.utc).isoformat(),
     })
     return {"checkout_url": session.url, "session_id": session.id, "points": points, "base_points": base_points, "bonus_percent": bonus_percent}
+
+
+# ==================== CHRISTMAS (/craciun) ====================
+XMAS_SHOP_ITEMS = [  # placeholder items — will be replaced later
+    {"id": "xs_nix_25", "title": "25 NIX", "cost": 1, "img": "/nix/coin.png", "desc": "Schimbă o scrisoare pe 25 NIX."},
+    {"id": "xs_key_2", "title": "2 Event Keys", "cost": 2, "img": "/nix/key.png", "desc": "Două chei pentru roata norocului."},
+    {"id": "xs_nix_100", "title": "100 NIX", "cost": 3, "img": "/nix/pile.png", "desc": "Un teanc de NIX pentru magazin."},
+    {"id": "xs_mystery", "title": "Cadou surpriză", "cost": 5, "img": "/nix/scroll.png", "desc": "Un cadou de Crăciun misterios. În curând!"},
+]
+
+
+class SantaLetterInput(BaseModel):
+    name: str
+    wish: str
+    notes: Optional[str] = ""
+
+
+class XmasDonationInput(BaseModel):
+    name: str
+    amount: float
+    message: Optional[str] = ""
+    origin_url: str
+
+
+@api_router.get("/xmas/shop")
+async def xmas_shop(user: dict = Depends(get_current_user)):
+    fresh = await find_user_by_id(uid_of(user)) or user
+    return {"letters": int(fresh.get("xmas_letters", 0) or 0), "items": XMAS_SHOP_ITEMS, "available": False}
+
+
+@api_router.post("/xmas/letters")
+async def send_santa_letter(data: SantaLetterInput, user: dict = Depends(get_current_user)):
+    name = (data.name or "").strip()[:80]
+    wish = (data.wish or "").strip()[:2000]
+    notes = (data.notes or "").strip()[:2000]
+    if not name or not wish:
+        raise HTTPException(status_code=400, detail="Completează numele și ce îți dorești de Crăciun.")
+    recent = await db.santa_letters.count_documents({"user_id": uid_of(user), "created_at": {"$gte": (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()}})
+    if recent >= 3:
+        raise HTTPException(status_code=429, detail="Ai trimis deja 3 scrisori azi. Moșul le citește pe toate! 🎅")
+    doc = {
+        "id": str(uuid.uuid4()), "user_id": uid_of(user), "user_name": user_name(user),
+        "user_email": user.get("email", ""), "name": name, "wish": wish, "notes": notes,
+        "read": False, "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    await db.santa_letters.insert_one(doc)
+    doc.pop("_id", None)
+    return {"ok": True, "letter": doc}
+
+
+@api_router.get("/xmas/letters/mine")
+async def my_santa_letters(user: dict = Depends(get_current_user)):
+    return await db.santa_letters.find({"user_id": uid_of(user)}, {"_id": 0}).sort("created_at", -1).to_list(50)
+
+
+@api_router.get("/admin/xmas/letters")
+async def admin_santa_letters(admin: dict = Depends(require_admin)):
+    return await db.santa_letters.find({}, {"_id": 0}).sort("created_at", -1).to_list(2000)
+
+
+@api_router.post("/admin/xmas/letters/{letter_id}/read")
+async def admin_mark_letter(letter_id: str, admin: dict = Depends(require_admin)):
+    doc = await db.santa_letters.find_one({"id": letter_id})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Scrisoare inexistentă")
+    await db.santa_letters.update_one({"id": letter_id}, {"$set": {"read": not doc.get("read", False)}})
+    return {"ok": True, "read": not doc.get("read", False)}
+
+
+@api_router.get("/xmas/donations/summary")
+async def xmas_donations_summary():
+    agg = await db.xmas_donations.aggregate([
+        {"$match": {"status": "paid"}},
+        {"$group": {"_id": None, "total": {"$sum": "$amount"}, "count": {"$sum": 1}}},
+    ]).to_list(1)
+    row = agg[0] if agg else {}
+    return {"total": round(float(row.get("total", 0) or 0), 2), "count": int(row.get("count", 0) or 0), "currency": PLUS_CURRENCY}
+
+
+@api_router.post("/xmas/donate")
+async def xmas_donate(data: XmasDonationInput, request: Request, user: dict = Depends(get_current_user)):
+    if not STRIPE_API_KEY:
+        raise HTTPException(status_code=500, detail="Stripe nu este configurat")
+    name = (data.name or "").strip()[:80]
+    message = (data.message or "").strip()[:1000]
+    if not name:
+        raise HTTPException(status_code=400, detail="Introdu numele tău.")
+    try:
+        amount = round(float(data.amount), 2)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="Sumă invalidă")
+    if amount < DONATION_MIN_RON or amount > DONATION_MAX_RON:
+        raise HTTPException(status_code=400, detail=f"Suma trebuie să fie între {int(DONATION_MIN_RON)} și {int(DONATION_MAX_RON)} RON")
+    origin = data.origin_url.rstrip("/")
+    webhook_url = f"{str(request.base_url)}api/webhook/stripe"
+    _stripe_configure()
+    try:
+        session = stripe.checkout.Session.create(
+            mode="payment",
+            payment_method_types=["card"],
+            line_items=[{
+                "price_data": {
+                    "currency": PLUS_CURRENCY,
+                    "product_data": {
+                        "name": "Donație de Crăciun — Cartoonix pentru familii",
+                        "description": "100% din sumă se transformă în pachete cu alimente livrate de Cartoonix familiilor nevoiașe.",
+                    },
+                    "unit_amount": int(round(amount * 100)),
+                },
+                "quantity": 1,
+            }],
+            customer_email=user.get("email") or None,
+            success_url=f"{origin}/craciun/donatii?session_id={{CHECKOUT_SESSION_ID}}",
+            cancel_url=f"{origin}/craciun/donatii",
+            metadata={"user_id": uid_of(user), "product": "xmas_charity", "webhook_url": webhook_url},
+        )
+    except Exception as e:
+        logger.error(f"stripe xmas donation create failed: {e}")
+        raise HTTPException(status_code=500, detail="Nu s-a putut iniția donația. Încearcă din nou.")
+    now = datetime.now(timezone.utc).isoformat()
+    await db.payment_transactions.insert_one({
+        "session_id": session.id, "user_id": uid_of(user), "email": user.get("email"),
+        "product": "xmas_charity", "amount": amount, "currency": PLUS_CURRENCY,
+        "status": "initiated", "payment_status": "pending", "created_at": now, "updated_at": now,
+    })
+    await db.xmas_donations.insert_one({
+        "id": str(uuid.uuid4()), "session_id": session.id, "user_id": uid_of(user),
+        "user_name": user_name(user), "user_email": user.get("email", ""),
+        "name": name, "amount": amount, "currency": PLUS_CURRENCY, "message": message,
+        "status": "pending", "created_at": now,
+    })
+    return {"checkout_url": session.url, "session_id": session.id}
+
+
+@api_router.get("/admin/xmas/donations")
+async def admin_xmas_donations(admin: dict = Depends(require_admin)):
+    docs = await db.xmas_donations.find({}, {"_id": 0}).sort("created_at", -1).to_list(2000)
+    total = round(sum(float(d.get("amount", 0) or 0) for d in docs if d.get("status") == "paid"), 2)
+    return {"donations": docs, "total_paid": total, "currency": PLUS_CURRENCY}
 
 
 @api_router.get("/points/me")
