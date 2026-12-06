@@ -19,6 +19,7 @@ const PRIZES = {
   p15:   { label: "15 NIX", short: "15 NIX", img: "/nix/coin.png", color: "#c084fc", tint: "rgba(168,85,247,0.24)", rarity: "RAR" },
   p50:   { label: "50 NIX", short: "50 NIX", img: "/nix/pile.png", color: "#d8b4fe", tint: "rgba(192,132,252,0.24)", rarity: "EPIC" },
   plus:  { label: "Invitație PLUS", short: "INVITAȚIE PLUS", img: "/nix/scroll.png", color: "#ffcc00", tint: "rgba(255,204,0,0.20)", rarity: "LEGENDAR" },
+  avatar_special: { label: "Avatar Halloween", short: "AVATAR SPECIAL", img: "/avatars/halloween-castle-pumpkin.gif", color: "#a855f7", tint: "rgba(168,85,247,0.22)", rarity: "MITIC" },
   avatar_santa: { label: "Avatar Moș Crăciun", short: "AVATAR MOȘ CRĂCIUN", img: SPIN_SANTA_AVATAR, color: "#ef4444", tint: "rgba(239,68,68,0.22)", rarity: "MITIC" },
   frame_cat: { label: "Ramă: Pisicuța Jucăușă", short: "RAMĂ PISICUȚA", img: SPIN_FRAME_CAT, color: "#f97316", tint: "rgba(249,115,22,0.22)", rarity: "MITIC" },
   frame_globe: { label: "Ramă: Glob de Zăpadă", short: "RAMĂ GLOB", img: SPIN_FRAME_GLOBE, color: "#38bdf8", tint: "rgba(56,189,248,0.22)", rarity: "MITIC" },
@@ -173,7 +174,7 @@ const Spin = () => {
           toast.success("Ai câștigat o Invitație Cartoonix PLUS! 👑");
         } else if (data.result.type === "avatar") {
           setTimeout(playLegendary, 180);
-          toast.success("Ai câștigat Avatarul MITIC Moș Crăciun! 🎅👑");
+          toast.success(data.result.key === "avatar_special" ? "Ai câștigat un Avatar Halloween Special! 🎃👑" : "Ai câștigat Avatarul MITIC Moș Crăciun! 🎅👑");
         } else if (data.result.type === "frame") {
           setTimeout(playLegendary, 180);
           toast.success(`Ai câștigat ${data.result.frame_title || "o ramă MITICĂ"}! ✨`);
@@ -353,6 +354,17 @@ const Spin = () => {
                 <h2 className="font-display text-3xl mb-1">Invitație Cartoonix PLUS! 👑</h2>
                 <p className="text-white/50 mb-5">A fost adăugată în inventarul tău. O poți revendica pe contul tău sau dărui codul cuiva — direct din inventar.</p>
                 <button data-testid="spin-go-inventory" onClick={() => navigate("/profile")} className="w-full py-3 rounded-xl bg-[#a855f7] text-white font-bold hover:bg-[#9333ea] transition-colors">
+                  Vezi în inventar
+                </button>
+              </>
+            ) : result.type === "avatar" && result.key === "avatar_special" ? (
+              <>
+                <div className="mx-auto mb-4 h-24 w-24 rounded-2xl overflow-hidden border border-[#a855f7]/50 shadow-[0_0_24px_rgba(168,85,247,0.5)]">
+                  <img src="/avatars/halloween-castle-pumpkin.gif" alt="Avatar Halloween Special" className="h-24 w-24 object-cover" />
+                </div>
+                <h2 className="font-display text-3xl mb-1 text-[#a855f7]">Avatar Halloween Special! 🎃</h2>
+                <p className="text-white/50 mb-5">A fost adăugat în inventarul tău. Apasă „REVENDICĂ" din inventar pentru a-l debloca în Setări → Personalizare.</p>
+                <button data-testid="spin-go-inventory" onClick={() => navigate("/profile")} className="w-full py-3 rounded-xl bg-[#a855f7] text-white font-bold hover:brightness-110 transition-colors">
                   Vezi în inventar
                 </button>
               </>
