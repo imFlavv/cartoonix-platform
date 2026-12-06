@@ -8,10 +8,10 @@ import { useAuth } from "@/context/AuthContext";
 import { CHAT_BG_CHRISTMAS, XMAS_GIF, XMAS_LETTER_IMG } from "@/data/constants";
 
 const SECTIONS = [
-  { slug: "schimb", title: "Schimbul de scrisori", desc: "Vezi câte scrisori ai și pe ce le poți schimba.", icon: Gift, color: "#ffcc00" },
-  { slug: "scrisoare", title: "Scrisoare pentru Moș Crăciun", desc: "Scrie-i Moșului ce îți dorești de Crăciun.", icon: Mail, color: "#ec1c24" },
-  { slug: "donatii", title: "Crăciun pentru Fiecare Familie", desc: "Donează pentru pachete cu alimente pentru familiile nevoiașe.", icon: HeartHandshake, color: "#22c55e" },
-  { slug: "advent", title: "Calendar Advent", desc: "Câte o surpriză în fiecare zi până la Crăciun.", icon: CalendarDays, color: "#38bdf8" },
+  { slug: "schimb", banner: "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/f044b2f6d49bd0b2_Christmas%20Letter%20Exchange%20Banner.png", title: "Schimbul de scrisori", desc: "Vezi câte scrisori ai și pe ce le poți schimba.", icon: Gift, color: "#ffcc00" },
+  { slug: "scrisoare", banner: "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/b3f6159db1cb63da_Scrisoare%20pentru%20Mo%C8%99%20Cr%C4%83ciun.png", title: "Scrisoare pentru Moș Crăciun", desc: "Scrie-i Moșului ce îți dorești de Crăciun.", icon: Mail, color: "#ec1c24" },
+  { slug: "donatii", banner: "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/e8fce1c1416c26a3_Christmas%20Donation%20Box%20Banner.png", title: "Crăciun pentru Fiecare Familie", desc: "Donează pentru pachete cu alimente pentru familiile nevoiașe.", icon: HeartHandshake, color: "#22c55e" },
+  { slug: "advent", banner: "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/c3632655919a3040_Festive%20Advent%20Calendar%20Banner.png", title: "Calendar Advent", desc: "Câte o surpriză în fiecare zi până la Crăciun.", icon: CalendarDays, color: "#38bdf8" },
 ];
 
 const Card = ({ children, className = "" }) => (
@@ -32,20 +32,16 @@ const Hub = () => (
     <img src={XMAS_GIF} alt="Crăciun Fericit" className="w-28 md:w-36 mx-auto drop-shadow-[0_10px_30px_rgba(0,0,0,0.6)]" />
     <h1 className="font-display text-5xl md:text-7xl mt-2 drop-shadow-[0_4px_24px_rgba(236,28,36,0.7)]">Crăciun pe Cartoonix</h1>
     <p className="mt-3 text-white/75 max-w-xl mx-auto">Alege unde vrei să mergi. 🎄</p>
-    <div className="mt-10 grid sm:grid-cols-2 gap-5 text-left">
+    <div className="mt-8 grid sm:grid-cols-2 gap-4 md:gap-6">
       {SECTIONS.map((s) => (
         <Link
           key={s.slug}
           to={`/craciun/${s.slug}`}
           data-testid={`craciun-tab-${s.slug}`}
-          className="group rounded-3xl border border-white/10 bg-[#0f0f12]/80 backdrop-blur-md p-6 hover:-translate-y-1 transition-all"
-          style={{ boxShadow: `0 0 0 1px transparent` }}
+          aria-label={s.title}
+          className="block transition-transform duration-300 hover:-translate-y-1 hover:scale-[1.02] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ffcc00] rounded-3xl"
         >
-          <div className="h-12 w-12 rounded-2xl flex items-center justify-center mb-4" style={{ background: `${s.color}22`, color: s.color }}>
-            <s.icon className="h-6 w-6" />
-          </div>
-          <h2 className="font-display text-2xl mb-1 group-hover:underline" style={{ textDecorationColor: s.color }}>{s.title}</h2>
-          <p className="text-sm text-white/60">{s.desc}</p>
+          <img src={s.banner} alt={s.title} className="w-full h-auto drop-shadow-[0_12px_30px_rgba(0,0,0,0.55)]" draggable={false} />
         </Link>
       ))}
     </div>
