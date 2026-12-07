@@ -5,6 +5,7 @@ import { ArrowLeft, Gift, Mail, HeartHandshake, CalendarDays, Truck, ShieldCheck
 import { NavBar } from "@/components/NavBar";
 import { api } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
+import { AdventCalendar } from "@/components/AdventCalendar";
 import { CHAT_BG_CHRISTMAS, XMAS_GIF, XMAS_LETTER_IMG } from "@/data/constants";
 
 const SECTIONS = [
@@ -272,11 +273,7 @@ const Fundraiser = () => {
 };
 
 // ---------- Advent ----------
-const ADVENT_FRAME = "https://customer-assets-agu9un31.emergentagent.net/job_verifica-rapid-1--1u0cuodx/artifacts/b49527bf5327cc7d_Glossy%20Christmas%20Advent%20Calendar%20Frame.png";
-const ADVENT_DAYS = Array.from({ length: 18 }, (_, i) => i + 7); // 7..24 decembrie
-
 const Advent = () => {
-  const onOpen = (day) => toast(`${day} decembrie`, { description: "Surpriza acestei zile vine în curând!" });
   return (
     <div>
       <BackLink />
@@ -284,27 +281,7 @@ const Advent = () => {
         <h1 className="font-display text-5xl mb-2">Calendar Advent</h1>
         <p className="text-white/70">În fiecare zi până la Crăciun vei deschide o ușiță cu o surpriză.</p>
       </div>
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 md:gap-4" data-testid="advent-grid">
-        {ADVENT_DAYS.map((day) => (
-          <button
-            key={day}
-            type="button"
-            onClick={() => onOpen(day)}
-            data-testid={`advent-day-${day}`}
-            aria-label={`Deschide ziua ${day} decembrie`}
-            className="relative aspect-square transition-transform duration-200 hover:scale-105 hover:-rotate-1 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ec1c24] rounded-2xl"
-            style={{ containerType: "inline-size" }}
-          >
-            <img src={ADVENT_FRAME} alt="" className="absolute inset-0 w-full h-full object-contain drop-shadow-[0_6px_16px_rgba(0,0,0,0.5)]" draggable={false} />
-            <span
-              className="absolute left-1/2 top-[48%] -translate-x-1/2 -translate-y-1/2 leading-none text-[#d0101a] select-none"
-              style={{ fontFamily: "'Mountains of Christmas', cursive", fontWeight: 700, fontSize: "30cqw", textShadow: "0 2px 0 #fff, 0 3px 6px rgba(120,0,0,0.35)" }}
-            >
-              {day}
-            </span>
-          </button>
-        ))}
-      </div>
+      <AdventCalendar />
     </div>
   );
 };

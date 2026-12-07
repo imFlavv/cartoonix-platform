@@ -703,3 +703,22 @@ body.cx-no-avatar-frames .cx-avatar-frame-overlay {
   100% { opacity: 0.35; filter: brightness(0.7); box-shadow: 0 1px 3px 0 var(--bulb); }
 }
 @media (prefers-reduced-motion: reduce) { .xmas-bulb { animation: none; } }
+
+/* ---------- Advent calendar: today's box ---------- */
+@keyframes advent-glow {
+  0%, 100% { filter: drop-shadow(0 0 6px rgba(255, 210, 80, 0.55)) drop-shadow(0 0 14px rgba(236, 28, 36, 0.35)); }
+  50% { filter: drop-shadow(0 0 16px rgba(255, 220, 100, 0.95)) drop-shadow(0 0 30px rgba(236, 28, 36, 0.6)); }
+}
+.advent-today { animation: advent-glow 2.2s ease-in-out infinite; }
+@keyframes advent-shimmer {
+  0% { transform: translateX(-120%) skewX(-20deg); }
+  60%, 100% { transform: translateX(220%) skewX(-20deg); }
+}
+.advent-shimmer::after {
+  content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 45%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.85), transparent);
+  animation: advent-shimmer 2.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .advent-today, .advent-shimmer::after { animation: none; }
+}

@@ -5414,6 +5414,50 @@ async def admin_export_user_nix_ledger(user_id: str, admin: dict = Depends(requi
     )
 
 
+# ---------- Advent calendar (days 7..24 December, Romania time) ----------
+ADVENT_FIRST_DAY, ADVENT_LAST_DAY = 7, 24
+
+
+def _advent_today():
+    from zoneinfo import ZoneInfo
+    today = datetime.now(ZoneInfo("Europe/Bucharest")).date()
+    season = today.year if today.month >= 7 else today.year - 1
+    return today, season
+
+
+def _advent_unlocked(day: int, today, season: int) -> bool:
+    return today >= datetime(season, 12, day).date()
+
+
+@api_router.get("/advent")
+async def advent_state(user: dict = Depends(get_current_user)):
+    today, season = _advent_today()
+    docs = await db.advent_opens.find({"user_id": uid_of(user), "season": season}, {"_id": 0, "day": 1}).to_list(50)
+    is_dec = today.year == season and today.month == 12
+    return {
+        "season": season,
+        "today": today.day if is_dec else None,
+        "unlocked": [d for d in range(ADVENT_FIRST_DAY, ADVENT_LAST_DAY + 1) if _advent_unlocked(d, today, season)],
+        "opened": sorted(d["day"] for d in docs),
+    }
+
+
+@api_router.post("/advent/{day}/open")
+async def advent_open(day: int, user: dict = Depends(get_current_user)):
+    if day < ADVENT_FIRST_DAY or day > ADVENT_LAST_DAY:
+        raise HTTPException(status_code=400, detail="Zi invalidă")
+    today, season = _advent_today()
+    if not _advent_unlocked(day, today, season):
+        raise HTTPException(status_code=403, detail=f"Ușița pentru {day} decembrie se deschide în ziua respectivă.")
+    await db.advent_opens.update_one(
+        {"user_id": uid_of(user), "season": season, "day": day},
+        {"$setOnInsert": {"id": str(uuid.uuid4()), "opened_at": datetime.now(timezone.utc).isoformat()}},
+        upsert=True,
+    )
+    return {"ok": True, "day": day}
+
+
+
 # ---------- UI settings (avatar frames, etc.) ----------
 class UISettingsInput(BaseModel):
     avatar_frames_enabled: bool
