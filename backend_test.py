@@ -12,7 +12,7 @@ import time
 from typing import Optional
 
 # Base URL from supervisor config
-BASE_URL = "https://sandbox-review-7--629z5rb4.preview.emergentagent.com/api"
+BASE_URL = "https://verifica-rapid-1--1u0cuodx.preview.emergentagent.com/api"
 
 # Test credentials from /app/memory/test_credentials.md
 CREDS = {

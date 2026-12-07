@@ -3,7 +3,7 @@ import os
 import requests
 import pytest
 
-BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "https://sandbox-review-7--629z5rb4.preview.emergentagent.com").rstrip("/")
+BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "https://verifica-rapid-1--1u0cuodx.preview.emergentagent.com").rstrip("/")
 
 
 @pytest.fixture(scope="module")
