@@ -1274,11 +1274,11 @@ async def create_donation(body: DonationRequest, request: Request, user: dict = 
 
 
 # ==================== CHRISTMAS (/craciun) ====================
-XMAS_SHOP_ITEMS = [  # placeholder items — will be replaced later
-    {"id": "xs_nix_25", "title": "25 NIX", "cost": 1, "img": "/nix/coin.png", "desc": "Schimbă o scrisoare pe 25 NIX."},
-    {"id": "xs_key_2", "title": "2 Event Keys", "cost": 2, "img": "/nix/key.png", "desc": "Două chei pentru roata norocului."},
-    {"id": "xs_nix_100", "title": "100 NIX", "cost": 3, "img": "/nix/pile.png", "desc": "Un teanc de NIX pentru magazin."},
-    {"id": "xs_mystery", "title": "Cadou surpriză", "cost": 5, "img": "/nix/scroll.png", "desc": "Un cadou de Crăciun misterios. În curând!"},
+XMAS_SHOP_ITEMS = [
+    {"id": "xs_nix_25", "title": "25 NIX", "cost": 15, "img": "/nix/coin.png", "desc": "Schimbă scrisorile pe 25 NIX.", "prize": {"type": "nix", "n": 25}},
+    {"id": "xs_key_2", "title": "2 Event Keys", "cost": 20, "img": "/nix/key.png", "desc": "Două chei pentru roata norocului.", "prize": {"type": "keys", "n": 2}},
+    {"id": "xs_nix_100", "title": "100 NIX", "cost": 40, "img": "/nix/pile.png", "desc": "Un teanc de NIX pentru magazin.", "prize": {"type": "nix", "n": 100}},
+    {"id": "xs_plus_invite", "title": "Invitație PLUS", "cost": 50, "img": "/nix/scroll.png", "desc": "O invitație Cartoonix PLUS: o folosești tu sau dai codul mai departe. Apare în Inventar.", "prize": {"type": "plus_invite"}},
 ]
 
 
@@ -1298,7 +1298,35 @@ class XmasDonationInput(BaseModel):
 @api_router.get("/xmas/shop")
 async def xmas_shop(user: dict = Depends(get_current_user)):
     fresh = await find_user_by_id(uid_of(user)) or user
-    return {"letters": int(fresh.get("xmas_letters", 0) or 0), "items": XMAS_SHOP_ITEMS, "available": False}
+    items = [{k: v for k, v in it.items() if k != "prize"} for it in XMAS_SHOP_ITEMS]
+    return {"letters": int(fresh.get("xmas_letters", 0) or 0), "items": items, "available": True}
+
+
+@api_router.post("/xmas/shop/{item_id}/buy")
+async def xmas_shop_buy(item_id: str, user: dict = Depends(get_current_user)):
+    item = next((it for it in XMAS_SHOP_ITEMS if it["id"] == item_id), None)
+    if not item:
+        raise HTTPException(status_code=404, detail="Premiul nu există.")
+    cost = int(item["cost"])
+    # atomic: only spends if the user has enough letters
+    upd = await db.users.find_one_and_update(
+        {"_id": user["_id"], "xmas_letters": {"$gte": cost}},
+        {"$inc": {"xmas_letters": -cost}},
+        return_document=True,
+    )
+    if not upd:
+        raise HTTPException(status_code=400, detail=f"Ai nevoie de {cost} scrisori pentru {item['title']}.")
+    now_iso = datetime.now(timezone.utc).isoformat()
+    try:
+        await _advent_grant(upd, item["prize"], 0, now_iso, source_label=f"Schimbul de scrisori – {item['title']}")
+    except Exception as e:
+        logger.error(f"Xmas shop grant failed item={item_id}: {e}")
+        await db.users.update_one({"_id": user["_id"]}, {"$inc": {"xmas_letters": cost}})  # refund
+        raise HTTPException(status_code=500, detail="Nu am putut acorda premiul. Scrisorile ți-au fost returnate.")
+    await db.xmas_exchanges.insert_one({"id": str(uuid.uuid4()), "user_id": uid_of(user), "item_id": item_id,
+                                        "cost": cost, "created_at": now_iso})
+    fresh = await find_user_by_id(uid_of(user)) or upd
+    return {"ok": True, "item": item["title"], "letters": int(fresh.get("xmas_letters", 0) or 0), "user": serialize_user(fresh)}
 
 
 @api_router.post("/xmas/letters")
@@ -5527,12 +5555,12 @@ async def _advent_claim(user: dict, now_iso: str, **fields):
     await db.reward_claims.insert_one(doc)
 
 
-async def _advent_grant(user: dict, p: dict, day: int, now_iso: str) -> dict:
+async def _advent_grant(user: dict, p: dict, day: int, now_iso: str, source_label: str = "") -> dict:
     t, n, uid = p["type"], int(p.get("n", 1)), uid_of(user)
     if t == "nix":
         await db.users.update_one({"_id": user["_id"]}, {"$inc": {"points": n}})
         await db.points_ledger.insert_one({"user_id": uid, "type": "advent", "points": n,
-                                           "item_title": f"Calendar Advent – {day} decembrie", "created_at": now_iso})
+                                           "item_title": source_label or f"Calendar Advent – {day} decembrie", "created_at": now_iso})
     elif t == "keys":
         await db.users.update_one({"_id": user["_id"]}, {"$inc": {"spins": n}})
     elif t == "letters":
@@ -5553,10 +5581,11 @@ async def _advent_grant(user: dict, p: dict, day: int, now_iso: str) -> dict:
         await db.vouchers.insert_one({
             "code": code, "type": "plus", "points": 0, "scope": "universal",
             "target_user_id": None, "max_uses": 1, "used_count": 0, "active": True,
-            "note": f"Invitație PLUS din Calendarul Advent ({user_name(user) or user.get('email', '')})",
-            "source": "advent", "created_by": uid, "created_at": now_iso,
+            "note": f"Invitație PLUS din {source_label or 'Calendarul Advent'} ({user_name(user) or user.get('email', '')})",
+            "source": "xmas_shop" if source_label else "advent", "created_by": uid, "created_at": now_iso,
         })
-        await _advent_claim(user, now_iso, product_id="advent_plus_invite", product_title="Invitație Cartoonix PLUS (Advent)",
+        await _advent_claim(user, now_iso, product_id="xmas_shop_plus_invite" if source_label else "advent_plus_invite",
+                            product_title="Invitație Cartoonix PLUS (Schimbul de scrisori)" if source_label else "Invitație Cartoonix PLUS (Advent)",
                             kind="plus_invite", voucher_code=code)
     return {"type": t, "label": _advent_prize_label(p)}
 

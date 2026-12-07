@@ -60,6 +60,22 @@ const Hub = () => (
 const LettersShop = () => {
   const [data, setData] = useState(null);
   useEffect(() => { api.get("/xmas/shop").then((r) => setData(r.data)).catch(() => setData({ letters: 0, items: [] })); }, []);
+  const { setUser } = useAuth();
+  const [buying, setBuying] = useState(null);
+  const buy = async (it) => {
+    if (!window.confirm(`Schimbi ${it.cost} scrisori pe ${it.title}?`)) return;
+    setBuying(it.id);
+    try {
+      const { data: r } = await api.post(`/xmas/shop/${it.id}/buy`);
+      setData((d) => ({ ...d, letters: r.letters }));
+      if (r.user) setUser(r.user);
+      toast.success(`Ai primit: ${r.item}`);
+    } catch (e) {
+      toast.error(e.response?.data?.detail || "Schimbul nu a reușit.");
+    } finally {
+      setBuying(null);
+    }
+  };
   return (
     <Card>
       <BackLink />
@@ -82,8 +98,13 @@ const LettersShop = () => {
             <img src={it.img} alt={it.title} className="h-16 w-16 object-contain mx-auto mb-3" />
             <p className="font-bold">{it.title}</p>
             <p className="text-xs text-white/50 mt-1 flex-1">{it.desc}</p>
-            <button disabled className="mt-4 w-full py-2.5 rounded-xl bg-white/10 text-white/50 text-sm font-semibold cursor-not-allowed flex items-center justify-center gap-2">
-              <img src={XMAS_LETTER_IMG} alt="" className="h-4 w-4 object-contain" /> {it.cost} · În curând
+            <button
+              onClick={() => buy(it)}
+              disabled={!data || data.letters < it.cost || buying === it.id}
+              data-testid={`xmas-shop-buy-${it.id}`}
+              className="mt-4 w-full py-2.5 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 transition-colors bg-[#ec1c24] hover:bg-[#ff2a33] text-white disabled:bg-white/10 disabled:text-white/50 disabled:cursor-not-allowed"
+            >
+              {buying === it.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <img src={XMAS_LETTER_IMG} alt="" className="h-4 w-4 object-contain" />} {it.cost} · Schimbă
             </button>
           </div>
         ))}
