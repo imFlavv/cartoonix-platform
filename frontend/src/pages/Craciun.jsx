@@ -272,15 +272,42 @@ const Fundraiser = () => {
 };
 
 // ---------- Advent ----------
-const Advent = () => (
-  <Card className="max-w-2xl mx-auto text-center">
-    <BackLink />
-    <CalendarDays className="h-12 w-12 text-[#38bdf8] mx-auto mb-3" />
-    <h1 className="font-display text-5xl mb-2">Calendar Advent</h1>
-    <p className="text-white/70">În fiecare zi până la Crăciun vei deschide o ușiță cu o surpriză.</p>
-    <p className="font-display text-4xl mt-6 text-[#38bdf8]" data-testid="advent-coming-soon">În curând!</p>
-  </Card>
-);
+const ADVENT_FRAME = "https://customer-assets-agu9un31.emergentagent.net/job_verifica-rapid-1--1u0cuodx/artifacts/b49527bf5327cc7d_Glossy%20Christmas%20Advent%20Calendar%20Frame.png";
+const ADVENT_DAYS = Array.from({ length: 18 }, (_, i) => i + 7); // 7..24 decembrie
+
+const Advent = () => {
+  const onOpen = (day) => toast(`${day} decembrie`, { description: "Surpriza acestei zile vine în curând!" });
+  return (
+    <div>
+      <BackLink />
+      <div className="text-center mb-8">
+        <h1 className="font-display text-5xl mb-2">Calendar Advent</h1>
+        <p className="text-white/70">În fiecare zi până la Crăciun vei deschide o ușiță cu o surpriză.</p>
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 md:gap-4" data-testid="advent-grid">
+        {ADVENT_DAYS.map((day) => (
+          <button
+            key={day}
+            type="button"
+            onClick={() => onOpen(day)}
+            data-testid={`advent-day-${day}`}
+            aria-label={`Deschide ziua ${day} decembrie`}
+            className="relative aspect-square transition-transform duration-200 hover:scale-105 hover:-rotate-1 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ec1c24] rounded-2xl"
+            style={{ containerType: "inline-size" }}
+          >
+            <img src={ADVENT_FRAME} alt="" className="absolute inset-0 w-full h-full object-contain drop-shadow-[0_6px_16px_rgba(0,0,0,0.5)]" draggable={false} />
+            <span
+              className="absolute left-1/2 top-[48%] -translate-x-1/2 -translate-y-1/2 leading-none text-[#d0101a] select-none"
+              style={{ fontFamily: "'Mountains of Christmas', cursive", fontWeight: 700, fontSize: "30cqw", textShadow: "0 2px 0 #fff, 0 3px 6px rgba(120,0,0,0.35)" }}
+            >
+              {day}
+            </span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+};
 
 const Craciun = () => {
   const { section } = useParams();
