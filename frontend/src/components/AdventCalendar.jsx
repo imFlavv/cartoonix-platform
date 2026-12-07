@@ -26,7 +26,6 @@ const AdventBox = ({ day, state, isToday, onClick }) => {
         alt=""
         draggable={false}
         className="absolute inset-0 w-full h-full object-contain drop-shadow-[0_6px_16px_rgba(0,0,0,0.5)] transition-[filter] duration-500"
-        style={locked ? { filter: "grayscale(0.75) brightness(0.6)" } : undefined}
       />
 
       {/* door area (covers the cream panel of the frame) */}
@@ -44,12 +43,11 @@ const AdventBox = ({ day, state, isToday, onClick }) => {
             transform: opened ? "rotateY(-108deg)" : "rotateY(0deg)",
             transition: "transform 1s cubic-bezier(.2,.8,.2,1)",
             boxShadow: opened ? "6px 0 14px rgba(0,0,0,0.45)" : "none",
-            filter: locked ? "grayscale(0.6) brightness(0.65)" : undefined,
           }}
         >
           <span
             className="leading-none select-none"
-            style={{ opacity: opened ? 0 : 1, transition: "opacity .3s ease .2s", ...XMAS_FONT, fontSize: "30cqw", color: locked ? "#8a6a6a" : "#d0101a", textShadow: "0 2px 0 #fff, 0 3px 6px rgba(120,0,0,0.35)" }}
+            style={{ opacity: opened ? 0 : 1, transition: "opacity .3s ease .2s", ...XMAS_FONT, fontSize: "30cqw", color: "#d0101a", textShadow: "0 2px 0 #fff, 0 3px 6px rgba(120,0,0,0.35)" }}
           >
             {day}
           </span>
@@ -114,18 +112,8 @@ export const AdventCalendar = () => {
   if (error) return <p className="text-center text-white/70" data-testid="advent-error">{error}</p>;
   if (!data) return <div className="flex justify-center py-16"><Loader2 className="h-8 w-8 animate-spin text-white/60" /></div>;
 
-  const openedCount = data.opened.length;
   return (
     <div>
-      <div className="max-w-md mx-auto mb-8" data-testid="advent-progress">
-        <div className="flex justify-between text-sm text-white/80 mb-1.5">
-          <span>Ușițe deschise</span>
-          <span className="font-bold">{openedCount} / {ADVENT_DAYS.length}</span>
-        </div>
-        <div className="h-2.5 rounded-full bg-white/10 overflow-hidden">
-          <div className="h-full rounded-full bg-gradient-to-r from-[#22c55e] to-[#ffcc00] transition-all duration-700" style={{ width: `${(openedCount / ADVENT_DAYS.length) * 100}%` }} />
-        </div>
-      </div>
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 md:gap-4" data-testid="advent-grid">
         {ADVENT_DAYS.map((day) => (
           <AdventBox key={day} day={day} state={stateOf(day)} isToday={data.today === day} onClick={onClick} />
