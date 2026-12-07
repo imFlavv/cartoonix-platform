@@ -19,6 +19,11 @@ const Card = ({ children, className = "" }) => (
   <div className={`rounded-3xl border border-white/10 bg-[#0f0f12]/85 backdrop-blur-md p-6 md:p-8 ${className}`}>{children}</div>
 );
 
+const HUB_LINKS = [
+  { to: "/spin", testid: "craciun-link-spin", alt: "Mystery Box – folosește o cheie și descoperă o recompensă surpriză", img: "https://customer-assets-agu9un31.emergentagent.net/job_verifica-rapid-1--1u0cuodx/artifacts/545205ddc7f5af36_Mystery%20Box_%20Surpriz%C4%83%20de%20Cr%C4%83ciun.png" },
+  { to: "/concursuri", testid: "craciun-link-concursuri", alt: "Concursuri tematice de Crăciun", img: "https://customer-assets-agu9un31.emergentagent.net/job_verifica-rapid-1--1u0cuodx/artifacts/d9b844cf7205b0e1_Festive%20Themed%20Contests%20Banner.png" },
+];
+
 const BackLink = () => (
   <Link to="/craciun" data-testid="craciun-back-hub" className="inline-flex items-center gap-2 text-sm text-white/60 hover:text-white mb-5">
     <ArrowLeft className="h-4 w-4" /> Înapoi la Crăciun
@@ -33,18 +38,33 @@ const Hub = () => (
     <img src={XMAS_GIF} alt="Crăciun Fericit" className="w-28 md:w-36 mx-auto drop-shadow-[0_10px_30px_rgba(0,0,0,0.6)]" />
     <h1 className="font-display text-5xl md:text-7xl mt-2 drop-shadow-[0_4px_24px_rgba(236,28,36,0.7)]">Crăciun pe Cartoonix</h1>
     <p className="mt-3 text-white/75 max-w-xl mx-auto">Alege unde vrei să mergi. 🎄</p>
-    <div className="mt-8 grid sm:grid-cols-2 gap-4 md:gap-5 max-w-3xl mx-auto">
-      {SECTIONS.map((s) => (
-        <Link
-          key={s.slug}
-          to={`/craciun/${s.slug}`}
-          data-testid={`craciun-tab-${s.slug}`}
-          aria-label={s.title}
-          className="block transition-transform duration-300 hover:-translate-y-1 hover:scale-[1.02] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ffcc00] rounded-3xl"
-        >
-          <img src={s.banner} alt={s.title} className="w-full h-auto drop-shadow-[0_12px_30px_rgba(0,0,0,0.55)]" draggable={false} />
-        </Link>
-      ))}
+    <div className="mt-8 flex flex-col lg:flex-row gap-4 md:gap-5 max-w-5xl mx-auto lg:items-center">
+      <div className="grid sm:grid-cols-2 gap-4 md:gap-5 lg:flex-[2] min-w-0">
+        {SECTIONS.map((s) => (
+          <Link
+            key={s.slug}
+            to={`/craciun/${s.slug}`}
+            data-testid={`craciun-tab-${s.slug}`}
+            aria-label={s.title}
+            className="block transition-transform duration-300 hover:-translate-y-1 hover:scale-[1.02] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ffcc00] rounded-3xl"
+          >
+            <img src={s.banner} alt={s.title} className="w-full h-auto drop-shadow-[0_12px_30px_rgba(0,0,0,0.55)]" draggable={false} />
+          </Link>
+        ))}
+      </div>
+      <div className="grid sm:grid-cols-2 lg:grid-cols-1 gap-4 md:gap-5 lg:flex-1 min-w-0">
+        {HUB_LINKS.map((l) => (
+          <Link
+            key={l.to}
+            to={l.to}
+            data-testid={l.testid}
+            aria-label={l.alt}
+            className="block transition-transform duration-300 hover:-translate-y-1 hover:scale-[1.02] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ffcc00] rounded-3xl"
+          >
+            <img src={l.img} alt={l.alt} className="w-full h-auto drop-shadow-[0_12px_30px_rgba(0,0,0,0.55)]" draggable={false} />
+          </Link>
+        ))}
+      </div>
     </div>
   </div>
 );
@@ -298,7 +318,7 @@ const Craciun = () => {
       <div className="fixed inset-0 bg-cover bg-center" style={{ backgroundImage: `url("${CHAT_BG_CHRISTMAS}")` }} />
       <div className="fixed inset-0 bg-gradient-to-b from-black/50 to-transparent" />
       <NavBar />
-      <div className={`relative z-10 ${section === "advent" ? "max-w-7xl" : "max-w-6xl"} mx-auto px-4 pt-28 pb-16`} data-testid={`craciun-${section || "hub"}`}>
+      <div className={`relative z-10 max-w-6xl mx-auto px-4 pt-28 pb-16`} data-testid={`craciun-${section || "hub"}`}>
         <View />
       </div>
     </div>

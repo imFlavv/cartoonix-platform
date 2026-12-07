@@ -1,16 +1,11 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Lock, Gift, Check, Loader2 } from "lucide-react";
-import { Link } from "react-router-dom";
 import { api, formatApiErrorDetail } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 
 const ADVENT_FRAME = "https://customer-assets-agu9un31.emergentagent.net/job_verifica-rapid-1--1u0cuodx/artifacts/b49527bf5327cc7d_Glossy%20Christmas%20Advent%20Calendar%20Frame.png";
 const ADVENT_DAYS = Array.from({ length: 18 }, (_, i) => i + 7); // 7..24 decembrie
-const SIDE_LINKS = [
-  { to: "/spin", testid: "advent-link-spin", alt: "Mystery Box – folosește o cheie și descoperă o recompensă surpriză", img: "https://customer-assets-agu9un31.emergentagent.net/job_verifica-rapid-1--1u0cuodx/artifacts/545205ddc7f5af36_Mystery%20Box_%20Surpriz%C4%83%20de%20Cr%C4%83ciun.png" },
-  { to: "/concursuri", testid: "advent-link-concursuri", alt: "Concursuri tematice de Crăciun", img: "https://customer-assets-agu9un31.emergentagent.net/job_verifica-rapid-1--1u0cuodx/artifacts/d9b844cf7205b0e1_Festive%20Themed%20Contests%20Banner.png" },
-];
 const XMAS_FONT = { fontFamily: "'Mountains of Christmas', cursive", fontWeight: 700 };
 
 const AdventBox = ({ day, state, isToday, prizes, onClick }) => {
@@ -130,19 +125,10 @@ export const AdventCalendar = () => {
 
   return (
     <div>
-      <div className="flex flex-col lg:flex-row gap-4 lg:items-center">
-        <div className="flex-1 min-w-0 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 md:gap-4" data-testid="advent-grid">
-          {ADVENT_DAYS.map((day) => (
-            <AdventBox key={day} day={day} state={stateOf(day)} isToday={data.today === day} prizes={data.prizes?.[day]} onClick={onClick} />
-          ))}
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3 md:gap-4 lg:w-[330px] shrink-0">
-          {SIDE_LINKS.map((l) => (
-            <Link key={l.to} to={l.to} data-testid={l.testid} className="block transition-transform duration-200 hover:scale-[1.03] hover:-rotate-1 active:scale-95">
-              <img src={l.img} alt={l.alt} draggable={false} className="w-full h-auto drop-shadow-[0_6px_16px_rgba(0,0,0,0.5)]" />
-            </Link>
-          ))}
-        </div>
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 md:gap-4" data-testid="advent-grid">
+        {ADVENT_DAYS.map((day) => (
+          <AdventBox key={day} day={day} state={stateOf(day)} isToday={data.today === day} prizes={data.prizes?.[day]} onClick={onClick} />
+        ))}
       </div>
     </div>
   );
