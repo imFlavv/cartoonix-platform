@@ -298,7 +298,7 @@ const Craciun = () => {
       <div className="fixed inset-0 bg-cover bg-center" style={{ backgroundImage: `url("${CHAT_BG_CHRISTMAS}")` }} />
       <div className="fixed inset-0 bg-gradient-to-b from-black/50 to-transparent" />
       <NavBar />
-      <div className="relative z-10 max-w-6xl mx-auto px-4 pt-28 pb-16" data-testid={`craciun-${section || "hub"}`}>
+      <div className={`relative z-10 ${section === "advent" ? "max-w-7xl" : "max-w-6xl"} mx-auto px-4 pt-28 pb-16`} data-testid={`craciun-${section || "hub"}`}>
         <View />
       </div>
     </div>
