@@ -7,7 +7,7 @@ import { api } from "@/lib/api";
 import { setQueue } from "@/lib/queue";
 import { AVATAR_SEEDS } from "@/data/constants";
 import { PlusIcon } from "@/components/PlusIcon";
-import { Check, Play, Heart, Trash2, ListMusic, Film, Clock, Lock, KeyRound, Eye, EyeOff, User, Gift, PlayCircle, Ticket, FileText, Building2, Download, Crown, Copy, Plus, Award, MessageCircle, X, Monitor } from "lucide-react";
+import { Check, Play, Heart, Trash2, ListMusic, Film, Clock, Lock, KeyRound, Eye, EyeOff, User, Gift, PlayCircle, Ticket, FileText, Building2, Download, Crown, Copy, Plus, Award, MessageCircle, X, Monitor, Car } from "lucide-react";
 import { DesktopAppTab } from "@/components/DesktopAppTab";
 import { NixCoin } from "@/components/NixCoin";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -566,6 +566,15 @@ const Profile = () => {
                               <p className="font-bold text-sm">Invitație PLUS</p>
                               <p className="text-xs text-[#c084fc]">Apasă pentru cod</p>
                             </button>
+                          );
+                        }
+                        if (c.kind === "item") {
+                          return (
+                            <div key={c.id || i} data-testid={`reward-card-item-${c.item}`} className="relative rounded-2xl bg-[#141414] border border-[#22c55e]/40 p-5 flex flex-col items-center justify-center min-h-[168px] text-center">
+                              <span className="grid place-items-center h-16 w-16 rounded-xl bg-[#22c55e]/15 text-[#4ade80] mb-2"><Car className="h-9 w-9" /></span>
+                              <p className="font-bold text-sm">{c.product_title}</p>
+                              <p className="text-xs text-white/50">Din Calendarul Advent</p>
+                            </div>
                           );
                         }
                         const m = kindMeta(c.kind);

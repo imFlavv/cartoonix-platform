@@ -5439,6 +5439,7 @@ async def advent_state(user: dict = Depends(get_current_user)):
         "today": today.day if is_dec else None,
         "unlocked": [d for d in range(ADVENT_FIRST_DAY, ADVENT_LAST_DAY + 1) if _advent_unlocked(d, today, season)],
         "opened": sorted(d["day"] for d in docs),
+        "prizes": {str(d["day"]): _advent_prize_labels(d["day"]) for d in docs},
     }
 
 
@@ -5449,12 +5450,115 @@ async def advent_open(day: int, user: dict = Depends(get_current_user)):
     today, season = _advent_today()
     if not _advent_unlocked(day, today, season):
         raise HTTPException(status_code=403, detail=f"Ușița pentru {day} decembrie se deschide în ziua respectivă.")
-    await db.advent_opens.update_one(
-        {"user_id": uid_of(user), "season": season, "day": day},
-        {"$setOnInsert": {"id": str(uuid.uuid4()), "opened_at": datetime.now(timezone.utc).isoformat()}},
-        upsert=True,
-    )
-    return {"ok": True, "day": day}
+    uid = uid_of(user)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    from pymongo.errors import DuplicateKeyError
+    try:
+        res = await db.advent_opens.update_one(
+            {"user_id": uid, "season": season, "day": day},
+            {"$setOnInsert": {"id": str(uuid.uuid4()), "opened_at": now_iso}},
+            upsert=True,
+        )
+        inserted = res.upserted_id is not None
+    except DuplicateKeyError:
+        inserted = False
+    if not inserted:  # already opened -> never grant twice
+        return {"ok": True, "day": day, "already": True, "prizes": _advent_prize_labels(day)}
+    granted = []
+    for p in ADVENT_PRIZES.get(day, []):
+        try:
+            granted.append(await _advent_grant(user, p, day, now_iso))
+        except Exception as e:  # never lose the rest of the prizes because of one
+            logger.error(f"Advent grant failed day={day} prize={p}: {e}")
+    fresh = await find_user_by_id(uid) or user
+    return {"ok": True, "day": day, "prizes": _advent_prize_labels(day), "granted": granted,
+            "user": serialize_user(fresh)}
+
+
+# Prizes per day. Avatars (12/17/23) and the frame (22) are TEMPORARY placeholders
+# until the owner uploads the final Christmas assets — swap the paths here.
+ADVENT_AVATAR_12 = "/xmas/avatar-snowman.svg"
+ADVENT_AVATAR_17 = "/xmas/avatar-squirtle.svg"
+ADVENT_AVATAR_23 = "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/607eee3eb931246d_Magical%20Santa%20Avatar%20with%20Golden%20Sparkles.png"
+ADVENT_FRAME_22 = "https://customer-assets-gfyr7b9c.emergentagent.net/job_sandbox-review-7--629z5rb4/artifacts/356e18061d77dc96_animated.png"
+ADVENT_PRIZES = {
+    7: [{"type": "nix", "n": 10}],
+    8: [{"type": "keys", "n": 1}],
+    9: [{"type": "keys", "n": 1}],
+    10: [{"type": "letters", "n": 5}],
+    11: [{"type": "nix", "n": 10}],
+    12: [{"type": "avatar", "path": ADVENT_AVATAR_12, "title": "Avatar special de Crăciun"}],
+    13: [{"type": "letters", "n": 2}, {"type": "keys", "n": 1}],
+    14: [{"type": "letters", "n": 5}],
+    15: [{"type": "item", "item": "scooby_car_part", "title": "Piesă mașină Scooby Doo"}],
+    16: [{"type": "nix", "n": 15}],
+    17: [{"type": "avatar", "path": ADVENT_AVATAR_17, "title": "Avatar special de Crăciun"}],
+    18: [{"type": "keys", "n": 1}],
+    19: [{"type": "nix", "n": 10}, {"type": "keys", "n": 1}],
+    20: [{"type": "letters", "n": 5}],
+    21: [{"type": "keys", "n": 1}],
+    22: [{"type": "frame", "path": ADVENT_FRAME_22, "title": "Ramă specială animată de Crăciun"}],
+    23: [{"type": "avatar", "path": ADVENT_AVATAR_23, "title": "Avatar special de Crăciun"}],
+    24: [{"type": "plus_invite"}],
+}
+
+
+def _advent_prize_label(p: dict) -> str:
+    t, n = p["type"], int(p.get("n", 1))
+    if t == "nix":
+        return f"{n} NIX"
+    if t == "keys":
+        return "1 cheie spin" if n == 1 else f"{n} chei spin"
+    if t == "letters":
+        return "1 scrisoare de Crăciun" if n == 1 else f"{n} scrisori de Crăciun"
+    if t == "plus_invite":
+        return "Invitație Cartoonix PLUS"
+    return p.get("title", "Premiu")
+
+
+def _advent_prize_labels(day: int) -> list:
+    return [_advent_prize_label(p) for p in ADVENT_PRIZES.get(day, [])]
+
+
+async def _advent_claim(user: dict, now_iso: str, **fields):
+    doc = {"id": str(uuid.uuid4()), "user_id": uid_of(user), "user_name": user_name(user),
+           "user_email": user.get("email", ""), "cost": 0, "status": "fulfilled",
+           "created_at": now_iso, "fulfilled_at": now_iso, "source": "advent", **fields}
+    await db.reward_claims.insert_one(doc)
+
+
+async def _advent_grant(user: dict, p: dict, day: int, now_iso: str) -> dict:
+    t, n, uid = p["type"], int(p.get("n", 1)), uid_of(user)
+    if t == "nix":
+        await db.users.update_one({"_id": user["_id"]}, {"$inc": {"points": n}})
+        await db.points_ledger.insert_one({"user_id": uid, "type": "advent", "points": n,
+                                           "item_title": f"Calendar Advent – {day} decembrie", "created_at": now_iso})
+    elif t == "keys":
+        await db.users.update_one({"_id": user["_id"]}, {"$inc": {"spins": n}})
+    elif t == "letters":
+        await db.users.update_one({"_id": user["_id"]}, {"$inc": {"xmas_letters": n}})
+    elif t == "avatar":
+        await db.users.update_one({"_id": user["_id"]}, {"$addToSet": {"event_avatars": p["path"]}})
+        await _advent_claim(user, now_iso, product_id=f"advent_{day}_avatar", product_title=f"{p['title']} (Advent {day} dec.)",
+                            kind="avatar_unlock", avatar_path=p["path"], unlocked=True)
+    elif t == "frame":
+        await db.users.update_one({"_id": user["_id"]}, {"$addToSet": {"frames_unlocked": p["path"]}})
+        await _advent_claim(user, now_iso, product_id=f"advent_{day}_frame", product_title=f"{p['title']} (Advent {day} dec.)",
+                            kind="frame_unlock", frame_path=p["path"])
+    elif t == "item":
+        await _advent_claim(user, now_iso, product_id=f"advent_{day}_{p['item']}", product_title=p["title"],
+                            kind="item", item=p["item"])
+    elif t == "plus_invite":
+        code = await _new_unique_voucher_code()
+        await db.vouchers.insert_one({
+            "code": code, "type": "plus", "points": 0, "scope": "universal",
+            "target_user_id": None, "max_uses": 1, "used_count": 0, "active": True,
+            "note": f"Invitație PLUS din Calendarul Advent ({user_name(user) or user.get('email', '')})",
+            "source": "advent", "created_by": uid, "created_at": now_iso,
+        })
+        await _advent_claim(user, now_iso, product_id="advent_plus_invite", product_title="Invitație Cartoonix PLUS (Advent)",
+                            kind="plus_invite", voucher_code=code)
+    return {"type": t, "label": _advent_prize_label(p)}
 
 
 
@@ -6341,6 +6445,11 @@ async def startup():
             await db.users.create_index("email")
         except Exception as e2:
             logger.warning(f"Could not create email index at all: {e2}")
+    try:
+        await db.advent_opens.create_index([("user_id", 1), ("season", 1), ("day", 1)], unique=True)
+    except Exception as e:
+        logger.warning(f"Could not create advent_opens index: {e}")
+
     for idx in (("otp_verifications", "email", {"unique": True}),
                 ("otp_verifications", "expiresAt", {"expireAfterSeconds": 0})):
         coll, field, opts = idx

@@ -2,12 +2,13 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Lock, Gift, Check, Loader2 } from "lucide-react";
 import { api, formatApiErrorDetail } from "@/lib/api";
+import { useAuth } from "@/context/AuthContext";
 
 const ADVENT_FRAME = "https://customer-assets-agu9un31.emergentagent.net/job_verifica-rapid-1--1u0cuodx/artifacts/b49527bf5327cc7d_Glossy%20Christmas%20Advent%20Calendar%20Frame.png";
 const ADVENT_DAYS = Array.from({ length: 18 }, (_, i) => i + 7); // 7..24 decembrie
 const XMAS_FONT = { fontFamily: "'Mountains of Christmas', cursive", fontWeight: 700 };
 
-const AdventBox = ({ day, state, isToday, onClick }) => {
+const AdventBox = ({ day, state, isToday, prizes, onClick }) => {
   const locked = state === "locked";
   const opened = state === "opened";
   const today = isToday;
@@ -32,8 +33,14 @@ const AdventBox = ({ day, state, isToday, onClick }) => {
       <div className="absolute left-[20%] top-[25%] w-[61%] h-[48%]" style={{ perspective: "600px" }}>
         {/* what's behind the door */}
         <div className="absolute inset-0 rounded-[6%] bg-gradient-to-br from-[#7a0b10] via-[#b3121a] to-[#5a0609] shadow-[inset_0_4px_14px_rgba(0,0,0,0.6)] flex flex-col items-center justify-center">
-          <Gift className="text-[#ffd54a] drop-shadow" style={{ width: "22cqw", height: "22cqw" }} />
-          <span className="text-[#ffe9a8] leading-none mt-[2cqw]" style={{ ...XMAS_FONT, fontSize: "11cqw" }}>{day}</span>
+          <Gift className="text-[#ffd54a] drop-shadow" style={{ width: "16cqw", height: "16cqw" }} />
+          {opened && prizes?.length ? (
+            <span className="text-[#ffe9a8] font-bold text-center leading-tight mt-[2cqw] px-[3cqw]" style={{ fontSize: "6.5cqw" }} data-testid={`advent-prize-${day}`}>
+              {prizes.join(" + ")}
+            </span>
+          ) : (
+            <span className="text-[#ffe9a8] leading-none mt-[2cqw]" style={{ ...XMAS_FONT, fontSize: "11cqw" }}>{day}</span>
+          )}
         </div>
         {/* the door itself, hinged on the left */}
         <div
@@ -77,6 +84,7 @@ const AdventBox = ({ day, state, isToday, onClick }) => {
 export const AdventCalendar = () => {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
+  const { setUser } = useAuth();
 
   useEffect(() => {
     api.get("/advent").then((r) => setData(r.data)).catch((e) => setError(formatApiErrorDetail(e.response?.data?.detail) || "Nu am putut încărca calendarul."));
@@ -95,14 +103,17 @@ export const AdventCalendar = () => {
       return;
     }
     if (state === "opened") {
-      toast(`${day} decembrie`, { description: "Ai deschis deja această ușiță. Surpriza vine în curând!" });
+      const got = data.prizes?.[day] || [];
+      toast(`${day} decembrie`, { description: got.length ? `Ai primit deja: ${got.join(" + ")}.` : "Ai deschis deja această ușiță." });
       return;
     }
     // optimistic: swing the door open right away
     setData((d) => ({ ...d, opened: [...d.opened, day] }));
     try {
-      await api.post(`/advent/${day}/open`);
-      toast.success(`Ai deschis ușița din ${day} decembrie!`, { description: "Surpriza acestei zile vine în curând!" });
+      const { data: res } = await api.post(`/advent/${day}/open`);
+      setData((d) => ({ ...d, prizes: { ...(d.prizes || {}), [day]: res.prizes || [] } }));
+      if (res.user) setUser(res.user);
+      toast.success(`Ai deschis ușița din ${day} decembrie!`, { description: `Ai primit: ${(res.prizes || []).join(" + ")}. Îl găsești în profil, la Inventar.`, duration: 6000 });
     } catch (e) {
       setData((d) => ({ ...d, opened: d.opened.filter((x) => x !== day) }));
       toast.error(formatApiErrorDetail(e.response?.data?.detail) || "Nu am putut deschide ușița.");
@@ -116,7 +127,7 @@ export const AdventCalendar = () => {
     <div>
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 md:gap-4" data-testid="advent-grid">
         {ADVENT_DAYS.map((day) => (
-          <AdventBox key={day} day={day} state={stateOf(day)} isToday={data.today === day} onClick={onClick} />
+          <AdventBox key={day} day={day} state={stateOf(day)} isToday={data.today === day} prizes={data.prizes?.[day]} onClick={onClick} />
         ))}
       </div>
     </div>
