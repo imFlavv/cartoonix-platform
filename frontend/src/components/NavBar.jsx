@@ -99,6 +99,7 @@ export const NavBar = () => {
     { to: "/lobby", label: "Lobby", icon: Users },
     { to: "/cinema", label: "Cinema", icon: Film },
     ...((donateEnabled || isAdmin) ? [{ to: "/doneaza", label: donateEnabled ? "Donează" : "Donează (inactiv)", icon: Heart }] : []),
+    { to: "/craciun", label: "Crăciun", img: "https://customer-assets-agu9un31.emergentagent.net/job_verifica-rapid-1--1u0cuodx/artifacts/b0f3b0be5ded8277_cheerful-cartoon-santa-claus-head-festive-holiday-icon-illustration-free-png.webp" },
     { to: "/plus", label: "Cartoonix PLUS", plus: true },
   ];
 
@@ -173,7 +174,7 @@ export const NavBar = () => {
                   active ? "text-white" : "text-white/60 hover:text-white"
                 }`}
               >
-                {l.plus ? <PlusIcon className="h-4 w-4" /> : l.pumpkin ? <img src="/icon-pumpkin.png" alt="" className="h-6 w-6 object-contain" /> : Icon ? <Icon className="h-4 w-4" /> : null}
+                {l.plus ? <PlusIcon className="h-4 w-4" /> : l.pumpkin ? <img src="/icon-pumpkin.png" alt="" className="h-6 w-6 object-contain" /> : l.img ? <img src={l.img} alt="" className="h-6 w-6 object-contain scale-125" /> : Icon ? <Icon className="h-4 w-4" /> : null}
                 {l.label}
               </Link>
             );
@@ -355,7 +356,7 @@ export const NavBar = () => {
             const Icon = l.icon;
             return (
               <Link key={l.to} to={l.to} onClick={() => setOpen(false)} className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-white/[0.04] text-sm font-semibold text-white/80 hover:text-white">
-                {l.plus ? <PlusIcon className="h-4 w-4" /> : l.pumpkin ? <img src="/icon-pumpkin.png" alt="" className="h-6 w-6 object-contain" /> : Icon ? <Icon className="h-4 w-4" /> : null} {l.label}
+                {l.plus ? <PlusIcon className="h-4 w-4" /> : l.pumpkin ? <img src="/icon-pumpkin.png" alt="" className="h-6 w-6 object-contain" /> : l.img ? <img src={l.img} alt="" className="h-6 w-6 object-contain scale-125" /> : Icon ? <Icon className="h-4 w-4" /> : null} {l.label}
               </Link>
             );
           })}

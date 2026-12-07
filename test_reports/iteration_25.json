@@ -1,0 +1,33 @@
+{
+  "summary": "Frontend-only check of /craciun hub with 6 banners (Mystery Box + Concursuri added). Logged in as admin. Desktop 1920: 3-column grid, row1 = schimb, scrisoare, spin; row2 = donatii, advent, concursuri. Mystery Box and Concursuri sit on the right, one under the other. All 6 links go to the right place. /craciun/advent shows only the 18 day boxes (advent-day-7..24) and no spin/concursuri banners. Did not click any advent day. Mobile 390: cards stack in 1 column and nothing overflows (scrollWidth 390).",
+  "measurements_desktop_img_bbox": {
+    "craciun-tab-schimb": "328x168",
+    "craciun-tab-scrisoare": "328x168",
+    "craciun-link-spin": "299x168 (natural 1672x941)",
+    "craciun-tab-donatii": "328x167",
+    "craciun-tab-advent": "328x167",
+    "craciun-link-concursuri": "317x162 (natural 1755x896)"
+  },
+  "measurements_mobile_img_bbox": {
+    "existing 4": "358x183",
+    "craciun-link-spin": "326x184",
+    "craciun-link-concursuri": "346x177"
+  },
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/craciun hub", "issues": ["In the screenshot the visible card frames match the other 4 very closely. Mystery Box looks a few px taller and Concursuri a few px shorter (img 162px vs 167px tall, centered with items-center). Small, optional fine-tune only."]}
+    ]
+  },
+  "test_report_links": [],
+  "action_items": [],
+  "critical_code_review_comments": ["The scale values (91.2% / 96.6%) are hardcoded for these specific image assets. They will need recalibrating if the images are replaced."],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A (skipped)", "frontend": "100%"},
+  "seed_data_creation": "none",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Hub grid lives in frontend/src/pages/Craciun.jsx (HUB_LINKS with scale). Admin has already opened advent day 7. Do not open other days."
+}
