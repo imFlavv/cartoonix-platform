@@ -1,0 +1,23 @@
+{
+  "summary": "Fix verified for dispute evidence on historical donations. Backend: as admin, GET /api/admin/donations/cs_live_legacyTEST/dispute-evidence returns 200 application/pdf (ReportLab, %PDF). pdftotext shows pi_x and ch_x, Verified via 'reconciled via Stripe API', the recovery note, and balances 'not recorded (historical)'. The timeline has all 4 legacy rows: shop -20, spin +5, the row with type null shown as 'operation / NIX operation' +3, and reward -10. The datetime-stored row is shown correctly as 2026-10-10 00:00:00 UTC. Regression: the sandbox donation from iteration 26 (cs_test_a0XrZx8...) still returns 200 PDF. Unknown session returns 404 with a detail; no auth returns 401/403. Pytest: 4/4 passed. UI: Admin > Donații, search legacy_tmp@test.ro, the row shows pi_x, ch_x, cs_live_legacyTEST and the 'recuperat ulterior' badge. 'Generate Dispute Evidence' downloaded dispute_evidence_pi_x.pdf with the success toast 'Documentul de dispută a fost generat' and no error toast. The new donation row downloaded dispute_evidence_pi_3UlQQ0B1TpX5DBdU1Fd74M5T.pdf with the same success toast. Error path: a Playwright route interception made the endpoint return 500 {detail:'Nu am putut genera documentul: TypeError: TEST_simulated'}, and the toast showed exactly that server detail, not the generic message. The live customer case (cs_live_a1yDz...) could not be reached because production data is not accessible; only the preview reproduction was tested.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [{"screen": "Admin > Donații filters", "issues": ["'De la data' / 'Până la data' use the browser's native date picker (mm/dd/yyyy) instead of the shadcn calendar; the format is not Romanian (pre-existing)."]}]
+  },
+  "test_report_links": ["/app/backend/tests/test_dispute_evidence_legacy.py", "/app/test_reports/pytest/pytest_dispute_legacy.xml"],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "The after_ops query on nix_audit_log (server.py ~5933) compares created_at as a string only, unlike _after(), which handles both string and datetime. This is fine as long as nix_audit_log always stores ISO strings; if not, use _after() there too.",
+    "For a cs_live_ record that has no stripe_livemode, the Dashboard URL and the livemode flag fall back to the current stripe_mode(). In preview this gives /test/payments/pi_x; in production it will be live, which is correct.",
+    "The 500 detail includes the exception text (up to 200 characters). This is admin-only, so it is acceptable, but it may expose internal data.",
+    "server.py is still about 7300 lines; it should be split into routers."
+  ],
+  "updated_files": ["/app/backend/tests/test_dispute_evidence_legacy.py"],
+  "success_rate": {"backend": "100% (4/4)", "frontend": "100%"},
+  "seed_data_creation": "None. cs_live_legacyTEST data was left untouched for the main agent to clean up. No Advent doors opened.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run with REACT_APP_BACKEND_URL exported: pytest tests/test_dispute_evidence_legacy.py. PAID_SESSION_ID defaults to the sandbox session from iteration 26. Error-toast behaviour was checked via page.route interception on **/dispute-evidence."
+}
