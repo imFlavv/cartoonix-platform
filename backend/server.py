@@ -5958,103 +5958,318 @@ def _iso_str(v):
     return v
 
 
-async def _build_dispute_evidence(session_id: str, request: Request, admin: dict):
-    await _ensure_pdf_lib()
-    from evidence_pdf import build_dispute_pdf
+NA_HIST = "Not available – historical record"
+LEGAL_DEFAULTS = {
+    "stripe_merchant": "", "platform_operator": "", "invoice_issuer": "",
+    "platform_name": "Cartoonix", "platform_url": "",
+}
+
+
+async def _legal_entities() -> dict:
+    doc = await db.settings.find_one({"key": "legal_entities"}) or {}
+    seller = f"{SELLER_INFO['name']}, CUI {SELLER_INFO['cui']}, Reg. Com. {SELLER_INFO['reg_com']}, {SELLER_INFO['address']}, {SELLER_INFO['city']}, {SELLER_INFO['county']}, Romania"
+    out = {k: (doc.get(k) or "").strip() for k in LEGAL_DEFAULTS}
+    out["stripe_merchant"] = out["stripe_merchant"] or seller
+    out["platform_operator"] = out["platform_operator"] or seller
+    out["invoice_issuer"] = out["invoice_issuer"] or seller
+    out["platform_name"] = out["platform_name"] or "Cartoonix"
+    return out
+
+
+class LegalEntitiesInput(BaseModel):
+    stripe_merchant: str = ""
+    platform_operator: str = ""
+    invoice_issuer: str = ""
+    platform_name: str = ""
+    platform_url: str = ""
+
+
+@api_router.get("/admin/settings/legal-entities")
+async def get_legal_entities(admin: dict = Depends(require_admin)):
+    return await _legal_entities()
+
+
+@api_router.post("/admin/settings/legal-entities")
+async def set_legal_entities(data: LegalEntitiesInput, admin: dict = Depends(require_admin)):
+    vals = {k: (getattr(data, k) or "").strip()[:600] for k in LEGAL_DEFAULTS}
+    await db.settings.update_one({"key": "legal_entities"}, {"$set": {"key": "legal_entities", **vals,
+                                 "updated_at": datetime.now(timezone.utc).isoformat(), "updated_by": admin.get("email")}}, upsert=True)
+    return await _legal_entities()
+
+
+async def _stripe_payment_details(t: dict, v: dict) -> dict:
+    """Live lookup in Stripe (read-only, nothing sensitive stored). Every field may be None."""
     from starlette.concurrency import run_in_threadpool
+    out = {"lookup_error": None, "disputes": []}
+    if not STRIPE_API_KEY or not str(t.get("session_id") or "").startswith("cs_"):
+        out["lookup_error"] = "Stripe lookup not possible for this record"
+        return out
+    _stripe_configure()
+    try:
+        sess = await run_in_threadpool(stripe.checkout.Session.retrieve, t["session_id"])
+        cd = _sobj_get(sess, "customer_details") or {}
+        md = _sobj_get(sess, "metadata") or {}
+        out.update({"checkout_email": _sobj_get(cd, "email") or _sobj_get(sess, "customer_email"),
+                    "session_created_at": _epoch_iso(_sobj_get(sess, "created")),
+                    "metadata_user_id": _sobj_get(md, "user_id"),
+                    "session_payment_status": _sobj_get(sess, "payment_status")})
+        pi_id = v.get("payment_intent_id") or _sobj_id(_sobj_get(sess, "payment_intent"))
+        if pi_id:
+            pi = await run_in_threadpool(stripe.PaymentIntent.retrieve, pi_id, expand=["latest_charge"])
+            ch = _sobj_get(pi, "latest_charge")
+            out.update({"payment_intent_id": pi_id, "pi_status": _sobj_get(pi, "status"),
+                        "pi_created_at": _epoch_iso(_sobj_get(pi, "created")),
+                        "customer_id": _sobj_id(_sobj_get(pi, "customer")) or _sobj_id(_sobj_get(sess, "customer"))})
+            if ch is not None and not isinstance(ch, str):
+                bd = _sobj_get(ch, "billing_details") or {}
+                card = _sobj_get(_sobj_get(ch, "payment_method_details"), "card") or {}
+                tds = _sobj_get(card, "three_d_secure") or {}
+                outcome = _sobj_get(ch, "outcome") or {}
+                out.update({"charge_id": _sobj_id(ch), "charge_status": _sobj_get(ch, "status"),
+                            "charge_created_at": _epoch_iso(_sobj_get(ch, "created")),
+                            "billing_name": _sobj_get(bd, "name"), "billing_email": _sobj_get(bd, "email"),
+                            "card_brand": _sobj_get(card, "brand"), "card_last4": _sobj_get(card, "last4"),
+                            "card_country": _sobj_get(card, "country"),
+                            "three_d_secure": (f"{_sobj_get(tds, 'result') or '—'} (version {_sobj_get(tds, 'version') or '—'}, "
+                                               f"authentication flow: {_sobj_get(tds, 'authentication_flow') or '—'})") if tds else None,
+                            "risk_level": _sobj_get(outcome, "risk_level"), "network_status": _sobj_get(outcome, "network_status"),
+                            "receipt_url": _sobj_get(ch, "receipt_url"), "refunded": _sobj_get(ch, "refunded"),
+                            "amount_refunded": _sobj_get(ch, "amount_refunded"), "disputed": _sobj_get(ch, "disputed")})
+            try:
+                dl = await run_in_threadpool(stripe.Dispute.list, payment_intent=pi_id, limit=5)
+                for d in (_sobj_get(dl, "data") or []):
+                    pmd = _sobj_get(_sobj_get(d, "payment_method_details"), "card") or {}
+                    out["disputes"].append({"id": _sobj_id(d), "reason": _sobj_get(d, "reason"), "status": _sobj_get(d, "status"),
+                                            "amount": _sobj_get(d, "amount"), "currency": _sobj_get(d, "currency"),
+                                            "created_at": _epoch_iso(_sobj_get(d, "created")),
+                                            "network_reason_code": _sobj_get(pmd, "network_reason_code") or _sobj_get(d, "network_reason_code"),
+                                            "evidence_due_by": _epoch_iso(_sobj_get(_sobj_get(d, "evidence_details"), "due_by"))})
+            except Exception as e:
+                out["dispute_lookup_error"] = f"{type(e).__name__}"
+    except Exception as e:
+        out["lookup_error"] = f"{type(e).__name__}: {str(e)[:160]}"
+    return out
+
+
+def _secs_between(a, b):
+    try:
+        return (datetime.fromisoformat(str(b).replace("Z", "+00:00")) - datetime.fromisoformat(str(a).replace("Z", "+00:00"))).total_seconds()
+    except Exception:
+        return None
+
+
+async def _collect_evidence(session_id: str, request: Optional[Request] = None, with_stripe: bool = True) -> dict:
     t = await db.payment_transactions.find_one({"session_id": session_id, "product": "cartoonix_donation"})
     if not t:
         raise HTTPException(status_code=404, detail="Donație inexistentă")
     u = await find_user_by_id(t.get("user_id")) if t.get("user_id") else None
     v = _donation_stripe_view(t)
+    uid = t.get("user_id")
+    rec = t.get("reconciliation")
     credit = await db.nix_audit_log.find_one({"source": "donation", "purchase_id": session_id}, {"_id": 0})
     credited_at = _iso_str((credit or {}).get("created_at") or t.get("credited_at") or t.get("updated_at"))
-    uid = t.get("user_id")
-    since = _iso_str(credited_at or t.get("created_at")) or ""
+    since = credited_at or _iso_str(t.get("created_at")) or ""
     try:
         since_dt = datetime.fromisoformat(str(since).replace("Z", "+00:00")).replace(tzinfo=None)
     except Exception:
         since_dt = datetime(1970, 1, 1)
 
-    def _after(extra=None):  # old records may hold string OR datetime dates
-        rng = [{"created_at": {"$gt": since}}, {"created_at": {"$gt": since_dt}}]
-        return {"user_id": uid, "$or": rng, **(extra or {})}
-    after_ops = await db.nix_audit_log.find({"user_id": uid, "created_at": {"$gt": since}}, {"_id": 0}).sort("seq", 1).to_list(500)
-    timeline = []
-    for r in after_ops:
-        rq = r.get("request") or {}
-        timeline.append({"created_at": r.get("created_at"), "op_id": r.get("op_id"), "action": f"{r.get('action')} {r.get('asset')}",
-                         "amount": r.get("amount"), "balance_before": r.get("balance_before"), "balance_after": r.get("balance_after"),
-                         "product": r.get("product"), "ip": rq.get("ip"), "ip_source": rq.get("ip_source"),
-                         "session_audit_id": rq.get("session_audit_id")})
-    # Legacy ledger entries (before the audit log existed) are included, clearly marked.
-    audited_cutoff = (await db.nix_audit_log.find_one({}, sort=[("seq", 1)]) or {}).get("created_at")
-    legacy = await db.points_ledger.find(_after({"balance_after": {"$exists": False}})).to_list(1000)
-    for e in legacy:
-        e["created_at"] = _iso_str(e.get("created_at"))
-        if e.get("session_id") == session_id or (audited_cutoff and str(e.get("created_at") or "") >= str(audited_cutoff)):
-            continue
-        timeline.append({"created_at": e.get("created_at"), "op_id": f"legacy:{e.get('_id')}", "action": f"{e.get('type') or 'operation'} (legacy record)",
-                         "amount": e.get("points"), "balance_before": e.get("balance_before", "—"), "balance_after": e.get("balance_after", "—"),
-                         "product": str(_LEDGER_EN.get(e.get("type")) or e.get("type") or "NIX operation") + (f": {e.get('item_title') or e.get('product_title') or e.get('note')}" if (e.get('item_title') or e.get('product_title') or e.get('note')) else "")})
-    timeline.sort(key=lambda r: str(r.get("created_at") or ""))
-    debits = [r for r in timeline if isinstance(r.get("amount"), (int, float)) and r["amount"] < 0 or "key_use" in str(r.get("action"))]
-    first_use = debits[0]["created_at"] if debits else None
+    def _after(extra=None):
+        return {"user_id": uid, "$or": [{"created_at": {"$gt": since}}, {"created_at": {"$gt": since_dt}}], **(extra or {})}
 
-    def _secs(a, b):
-        try:
-            return (datetime.fromisoformat(str(b).replace("Z", "+00:00")) - datetime.fromisoformat(str(a).replace("Z", "+00:00"))).total_seconds()
-        except Exception:
-            return None
-    benefits = []
+    # ---- timeline: append-only audit records + legacy ledger rows (clearly separated by origin) ----
+    events = []
+    for r in await db.nix_audit_log.find({"user_id": uid, "created_at": {"$gt": since}}, {"_id": 0}).sort("seq", 1).to_list(1000):
+        rq = r.get("request") or {}
+        events.append({"at": r.get("created_at"), "op_id": r.get("op_id"), "origin": "audit", "action": r.get("action"),
+                       "asset": r.get("asset"), "amount": r.get("amount"), "before": r.get("balance_before"), "after": r.get("balance_after"),
+                       "source": r.get("source"), "product": r.get("product"), "quantity": r.get("quantity"),
+                       "ip": rq.get("ip"), "ip_source": rq.get("ip_source"), "session": rq.get("session_audit_id"),
+                       "is_topup": r.get("source") == "donation"})
+    audited_cutoff = (await db.nix_audit_log.find_one({}, sort=[("seq", 1)]) or {}).get("created_at")
+    for e in await db.points_ledger.find(_after({"balance_after": {"$exists": False}})).to_list(2000):
+        at = _iso_str(e.get("created_at"))
+        if e.get("session_id") == session_id or (audited_cutoff and str(at or "") >= str(audited_cutoff)):
+            continue
+        pts = e.get("points")
+        title = e.get("item_title") or e.get("product_title") or e.get("note")
+        events.append({"at": at, "op_id": f"ledger:{e.get('_id')}", "origin": "legacy",
+                       "action": "credit" if isinstance(pts, (int, float)) and pts >= 0 else "debit", "asset": "NIX", "amount": pts,
+                       "before": None, "after": None, "source": e.get("type") or "operation",
+                       "product": str(_LEDGER_EN.get(e.get("type")) or e.get("type") or "NIX operation") + (f": {title}" if title else ""),
+                       "quantity": None, "is_topup": e.get("type") == "donation"})
+    events.sort(key=lambda r: str(r.get("at") or ""))
+    for ev in events:
+        ev["since_credit_s"] = _secs_between(credited_at, ev["at"]) if credited_at else None
+    nxt = next((i for i, ev in enumerate(events) if ev.get("is_topup")), None)
+    window = events[:nxt] if nxt is not None else events
+    next_topup_at = events[nxt]["at"] if nxt is not None else None
+
+    def _is_use(ev):
+        return (ev.get("asset") == "NIX" and isinstance(ev.get("amount"), (int, float)) and ev["amount"] < 0) or ev.get("action") == "key_use"
+    uses = [ev for ev in window if _is_use(ev)]
+    nix_spent = -sum(ev["amount"] for ev in window if ev.get("asset") == "NIX" and isinstance(ev.get("amount"), (int, float)) and ev["amount"] < 0)
+    products = {}
+    for ev in window:
+        if ev.get("asset") == "NIX" and isinstance(ev.get("amount"), (int, float)) and ev["amount"] < 0:
+            key = ev.get("product") or "NIX purchase"
+            products[key] = products.get(key, 0) + 1
+    keys_used = sum(1 for ev in window if ev.get("action") == "key_use")
+    keys_bought = sum(int(ev.get("amount") or 0) for ev in window if ev.get("action") == "key_credit" and ev.get("source") == "shop")
+    rewards = [{"at": ev["at"], "title": ev.get("product"), "ref": ev.get("op_id")} for ev in window if ev.get("action") == "key_use"]
     for c in await db.reward_claims.find(_after()).to_list(300):
-        benefits.append({"at": _iso_str(c.get("created_at")), "title": c.get("product_title") or c.get("product_id") or "Reward", "ref": c.get("id") or str(c.get("_id"))})
-    for sp in await db.shop_purchases.find(_after()).to_list(300):
-        benefits.append({"at": _iso_str(sp.get("created_at")), "title": f"Shop: {sp.get('title')} ({sp.get('cost')} NIX)", "ref": sp.get("purchase_id") or str(sp.get("_id"))})
-    for r in after_ops:
-        if r.get("action") == "key_use":
-            benefits.append({"at": r.get("created_at"), "title": r.get("product"), "ref": r.get("op_id")})
-    benefits.sort(key=lambda b: str(b.get("at") or ""))
-    auth = await db.auth_audit_log.find({"user_id": uid}, {"_id": 0}).sort("at", -1).to_list(30)
+        at = _iso_str(c.get("created_at"))
+        if not next_topup_at or str(at) < str(next_topup_at):
+            rewards.append({"at": at, "title": c.get("product_title") or c.get("product_id") or "Reward", "ref": c.get("id") or str(c.get("_id"))})
+    rewards.sort(key=lambda b: str(b.get("at") or ""))
+    first_use = uses[0]["at"] if uses else None
+    auth = [{**{k: _iso_str(x.get(k)) for k in ("at",)}, **{k: x.get(k) for k in ("event", "ip", "ip_source", "ip_country", "user_agent", "session_audit_id")}}
+            for x in await db.auth_audit_log.find({"user_id": uid}, {"_id": 0}).sort("at", -1).to_list(15)]
+    same_amount = await db.payment_transactions.count_documents({"user_id": uid, "product": "cartoonix_donation", "payment_status": "paid",
+                                                               "amount": t.get("amount"), "session_id": {"$ne": session_id}})
     prev_payments = await db.payment_transactions.count_documents({"user_id": uid, "payment_status": "paid", "session_id": {"$ne": session_id}})
-    integ = "—"
+    integ = None
     if credit:
         from nix_audit import record_hash
         full = await db.nix_audit_log.find_one({"op_id": credit["op_id"]})
-        integ = "Verified (SHA-256 hash matches, seq #%s)" % full.get("seq") if full and record_hash(full) == full.get("hash") else "Hash mismatch"
+        integ = (f"SHA-256 hash verified (append-only audit log, seq #{full.get('seq')})" if full and record_hash(full) == full.get("hash")
+                 else "Hash mismatch – record may have been altered")
+    stripe_live = await _stripe_payment_details(t, v) if with_stripe else {"lookup_error": "not requested", "disputes": []}
+    stored_dispute = (t.get("stripe_dispute_events") or [])
+    md_uid = stripe_live.get("metadata_user_id")
     card = t.get("stripe_card") or {}
-    rec = t.get("reconciliation")
-    data = {
-        "merchant": SELLER_INFO,
-        "platform_url": (request.headers.get("origin") or str(request.base_url)).rstrip("/"),
+    platform_url = (await _legal_entities())["platform_url"] or ((request.headers.get("origin") if request else None) or (str(request.base_url) if request else "")).rstrip("/")
+    return {
         "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
-        "txn": {"payment_intent_id": v["payment_intent_id"], "charge_id": v["charge_id"], "session_id": session_id,
-                "customer_id": v["customer_id"], "event_id": v["event_id"], "amount": f"{float(t.get('amount') or 0):.2f}",
-                "currency": (t.get("currency") or "").upper(), "payment_status": t.get("payment_status"),
-                "card": f"{(card.get('brand') or '').upper()} •••• {card.get('last4')} ({card.get('country') or '—'})" if card.get("last4") else "—",
-                "created_at": t.get("created_at"), "payment_confirmed_at": t.get("payment_confirmed_at"),
-                "verified_via": t.get("verified_via") or ("historical record (before audit system)" if not rec else "reconciled via Stripe API"),
-                "livemode": t.get("stripe_livemode") if t.get("stripe_livemode") is not None else stripe_mode() == "live",
-                "invoice_number": t.get("invoice_number"), "dashboard_url": v["stripe_url"]},
+        "entities": {**(await _legal_entities()), "platform_url": platform_url},
+        "txn": {
+            "session_id": session_id, "amount": float(t.get("amount") or 0), "currency": (t.get("currency") or "").upper(),
+            "payment_intent_id": v["payment_intent_id"] or stripe_live.get("payment_intent_id"),
+            "charge_id": v["charge_id"] or stripe_live.get("charge_id"),
+            "customer_id": v["customer_id"] or stripe_live.get("customer_id"), "event_id": v["event_id"],
+            "payment_status": t.get("payment_status"), "stripe_status": stripe_live.get("charge_status") or stripe_live.get("pi_status"),
+            "initiated_at": _iso_str(t.get("created_at")) or stripe_live.get("session_created_at"),
+            "confirmed_at": t.get("payment_confirmed_at") or stripe_live.get("charge_created_at"),
+            "confirmed_source": "original record" if t.get("payment_confirmed_at") else ("Stripe API (live lookup)" if stripe_live.get("charge_created_at") else None),
+            "card_brand": card.get("brand") or stripe_live.get("card_brand"), "card_last4": card.get("last4") or stripe_live.get("card_last4"),
+            "card_country": card.get("country") or stripe_live.get("card_country"),
+            "billing_name": stripe_live.get("billing_name"), "billing_email": stripe_live.get("billing_email"),
+            "checkout_email": stripe_live.get("checkout_email"), "receipt_url": t.get("stripe_receipt_url") or stripe_live.get("receipt_url"),
+            "three_d_secure": stripe_live.get("three_d_secure"), "risk_level": stripe_live.get("risk_level"),
+            "payer_ip": None,  # Stripe does not expose the payer IP for Checkout payments via the API
+            "metadata_user_id": md_uid,
+            "metadata_match": (None if not md_uid else md_uid == uid),
+            "verified_via": t.get("verified_via"), "livemode": t.get("stripe_livemode") if t.get("stripe_livemode") is not None else stripe_mode() == "live",
+            "invoice_number": t.get("invoice_number"), "dashboard_url": v["stripe_url"],
+            "stripe_lookup_error": stripe_live.get("lookup_error"),
+            "refunded": stripe_live.get("refunded"), "amount_refunded": stripe_live.get("amount_refunded"),
+        },
+        "disputes": stripe_live.get("disputes") or [{"id": None, "reason": d.get("reason"), "status": d.get("status"), "created_at": d.get("at"),
+                                                     "network_reason_code": None} for d in stored_dispute],
+        "ids_origin": "original record (saved at payment time)" if t.get("stripe_payment_intent_id") else (
+            f"recovered later via Stripe API reconciliation on {rec.get('reconciled_at')} (source: {rec.get('source')})" if rec else NA_HIST),
         "reconciliation": rec,
         "account": {"id": uid, "username": user_name(u) if u else t.get("username"), "email": (u or {}).get("email") or t.get("email"),
-                    "email_verified": (u or {}).get("email_verified"), "created_at": (u or {}).get("created_at"),
-                    "last_login": (u or {}).get("last_login"), "last_active": (u or {}).get("last_active"),
-                    "previous_payments": prev_payments, "current_balance": int((u or {}).get("points", 0) or 0)},
-        "delivery": {"nix": t.get("points"), "balance_before": (credit or {}).get("balance_before", t.get("balance_before", "not recorded (historical)")),
-                     "balance_after": (credit or {}).get("balance_after", t.get("balance_after", "not recorded (historical)")),
-                     "credited_at": credited_at, "delay_seconds": _secs(t.get("payment_confirmed_at"), credited_at) if t.get("payment_confirmed_at") else None,
-                     "op_id": (credit or {}).get("op_id")},
-        "timeline": timeline, "benefits": benefits, "auth": auth, "integrity": integ,
-        "first_use_at": first_use, "first_use_seconds": _secs(credited_at, first_use) if first_use and credited_at else None,
+                    "email_verified": (u or {}).get("email_verified"), "created_at": _iso_str((u or {}).get("created_at")),
+                    "last_login": _iso_str((u or {}).get("last_login")), "previous_payments": prev_payments,
+                    "same_amount_payments": same_amount, "current_balance": int((u or {}).get("points", 0) or 0) if u else None},
+        "delivery": {"nix": int(t.get("points") or 0), "base": t.get("base_points"), "bonus_percent": t.get("bonus_percent"),
+                     "credited_at": credited_at, "credited_at_source": "append-only audit log" if credit else ("original record (credited_at)" if t.get("credited_at") else "original record (last update time of the payment record; legacy system)"),
+                     "before": (credit or {}).get("balance_before", t.get("balance_before")),
+                     "after": (credit or {}).get("balance_after", t.get("balance_after")),
+                     "op_id": (credit or {}).get("op_id") or f"payment_transactions:{t.get('_id')}",
+                     "op_origin": "audit" if credit else "legacy",
+                     "delay_s": _secs_between(t.get("payment_confirmed_at"), credited_at) if t.get("payment_confirmed_at") and credited_at else None,
+                     "integrity": integ},
+        "usage": {"events_total": len(events), "window": window, "all": events, "next_topup_at": next_topup_at,
+                  "first_use_at": first_use, "first_use_s": _secs_between(credited_at, first_use) if first_use and credited_at else None,
+                  "nix_spent_window": nix_spent, "products": products, "keys_used": keys_used, "keys_bought": keys_bought,
+                  "rewards": rewards},
+        "auth": auth,
     }
+
+
+def _dispute_summary_text(d: dict) -> str:
+    t, dl, us, a = d["txn"], d["delivery"], d["usage"], d["account"]
+    from evidence_pdf import fmt_dt, fmt_delta
+    parts = [f"On {fmt_dt(t['confirmed_at']) if t.get('confirmed_at') else 'the payment date'}, a payment of {t['amount']:.2f} {t['currency']} "
+             f"(Stripe Payment Intent {t.get('payment_intent_id') or 'not available'}) was completed for the Cartoonix account "
+             f"'{a.get('username') or a.get('id')}' (internal user ID {a.get('id')})."]
+    if t.get("metadata_match") is True:
+        parts.append("The Stripe Checkout Session metadata user_id matches this internal account ID.")
+    parts.append(f"{dl['nix']} NIX (virtual currency) were credited automatically to that account"
+                 + (f" at {fmt_dt(dl['credited_at'])}" if dl.get("credited_at") else "")
+                 + (f", {fmt_delta(dl['delay_s'])} after Stripe confirmed the payment" if dl.get("delay_s") is not None else "") + ".")
+    if dl.get("before") is not None and dl.get("after") is not None:
+        parts.append(f"The account balance changed from {dl['before']} to {dl['after']} NIX.")
+    if us["window"]:
+        scope = f"until the next top-up on {fmt_dt(us['next_topup_at'])}" if us.get("next_topup_at") else "up to the date of this report"
+        txt = f"After the credit and {scope}, the account recorded {len(us['window'])} operation(s)"
+        if us["nix_spent_window"]:
+            txt += f", including {us['nix_spent_window']} NIX spent"
+        if us["keys_used"]:
+            txt += f" and {us['keys_used']} Mystery Box key(s) used"
+        txt += "."
+        if us.get("first_use_s") is not None:
+            txt += f" The first usage occurred {fmt_delta(us['first_use_s'])} after the credit."
+        parts.append(txt)
+        parts.append("Because NIX are held in a single shared balance, this report shows the usage recorded after the credit without attributing it to a specific payment.")
+    else:
+        parts.append("No account activity was recorded after the credit. This report does not claim any usage of the delivered NIX.")
+    parts.append("These facts are taken from the merchant's records and the Stripe API; this report does not assert who physically operated the account.")
+    return " ".join(parts)
+
+
+async def _build_dispute_evidence(session_id: str, request: Request, admin: dict):
+    await _ensure_pdf_lib()
+    from evidence_pdf import build_dispute_pdf
+    from starlette.concurrency import run_in_threadpool
+    data = await _collect_evidence(session_id, request)
+    data["summary"] = _dispute_summary_text(data)
     pdf = await run_in_threadpool(build_dispute_pdf, data)
     await db.admin_audit_log.insert_one({"id": str(uuid.uuid4()), "admin_id": uid_of(admin), "admin_email": admin.get("email"),
                                          "action": "generate_dispute_evidence", "session_id": session_id,
                                          "at": datetime.now(timezone.utc).isoformat()})
-    name = re.sub(r"[^A-Za-z0-9_-]+", "_", v["payment_intent_id"] or session_id)
+    name = re.sub(r"[^A-Za-z0-9_-]+", "_", data["txn"].get("payment_intent_id") or session_id)
     return Response(content=pdf, media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="dispute_evidence_{name}.pdf"'})
+
+
+@api_router.get("/admin/donations/{session_id}/evidence-data")
+async def admin_evidence_data(session_id: str, request: Request, kind: str = "stripe", admin: dict = Depends(require_admin)):
+    """kind=stripe -> Stripe payment details JSON; kind=records -> original records CSV; kind=response -> dispute response text."""
+    import csv
+    import io
+    if kind == "records":
+        t = await db.payment_transactions.find_one({"session_id": session_id, "product": "cartoonix_donation"}, {"_id": 0})
+        if not t:
+            raise HTTPException(status_code=404, detail="Donație inexistentă")
+        d = await _collect_evidence(session_id, request, with_stripe=False)
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["record_type", "origin", "operation_id", "timestamp_utc", "action", "asset", "amount", "balance_before", "balance_after", "source", "product", "ip", "session_audit_id"])
+        w.writerow(["payment", "original", f"payment_transactions:{session_id}", t.get("created_at"), "payment", t.get("currency"), t.get("amount"), "", "", "stripe_checkout", json.dumps({k: v for k, v in t.items() if k not in ("stripe_card",)}, default=str, ensure_ascii=False), "", ""])
+        for ev in d["usage"]["all"]:
+            w.writerow(["nix_operation", ev["origin"], ev["op_id"], ev["at"], ev["action"], ev["asset"], ev["amount"], ev.get("before"), ev.get("after"), ev["source"], ev["product"], ev.get("ip") or "", ev.get("session") or ""])
+        return Response(content=("\ufeff" + buf.getvalue()).encode("utf-8"), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="original_records_{session_id[:24]}.csv"'})
+    d = await _collect_evidence(session_id, request, with_stripe=True)
+    if kind == "response":
+        t, dl, us = d["txn"], d["delivery"], d["usage"]
+        disp = next((x for x in d["disputes"] if x.get("id")), None)
+        lines = ["Dear Stripe Disputes Team,", "",
+                 f"We are responding to the dispute{(' ' + disp['id']) if disp else ''} regarding Payment Intent {t.get('payment_intent_id') or session_id}"
+                 + (f" (reason: {disp.get('reason')})" if disp and disp.get('reason') else "") + ".", "",
+                 _dispute_summary_text(d), "",
+                 "Supporting evidence (attached PDF \"Dispute Evidence – Digital Goods Delivery Report\"):",
+                 f"- Stripe identifiers: Payment Intent {t.get('payment_intent_id') or 'n/a'}, Charge {t.get('charge_id') or 'n/a'}, Checkout Session {session_id}.",
+                 f"- Automatic delivery record {dl['op_id']} ({'append-only audit log' if dl['op_origin'] == 'audit' else 'legacy record'}).",
+                 f"- Account activity after the credit: {len(us['window'])} operation(s) recorded.",
+                 f"- Card used: {(t.get('card_brand') or 'n/a').upper()} ending {t.get('card_last4') or 'n/a'}" + (f"; 3D Secure: {t['three_d_secure']}" if t.get("three_d_secure") else "") + ".",
+                 "", "The product is a digital good (virtual currency) delivered instantly to the customer's online account; no shipping applies.",
+                 "", "Kind regards,", d["entities"]["platform_operator"]]
+        return {"text": "\n".join(lines)}
+    return {"stripe": d["txn"], "disputes": d["disputes"], "ids_origin": d["ids_origin"], "reconciliation": d["reconciliation"]}
 
 
 class ReconcileInput(BaseModel):

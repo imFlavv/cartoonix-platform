@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
-import { HandCoins, Download, Search, X, History, Coins, Receipt, Heart, ExternalLink, FileWarning, RefreshCcw } from "lucide-react";
+import { HandCoins, Download, Search, X, History, Coins, Receipt, Heart, ExternalLink, FileWarning, RefreshCcw, Copy, FileSpreadsheet, CreditCard, Building2 } from "lucide-react";
 import { AdminNixAudit, downloadFile } from "@/components/AdminNixAudit";
 import { NixCoin } from "@/components/NixCoin";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -40,6 +40,47 @@ export const syncStripe = async (body) => {
     toast.error(e.response?.data?.detail || "Sincronizarea cu Stripe a eșuat");
     return null;
   }
+};
+
+const ENTITY_FIELDS = [
+  ["stripe_merchant", "Stripe Registered Merchant", "Firma înregistrată în contul Stripe (nume, CUI, adresă)"],
+  ["platform_operator", "Platform Operator", "Firma care operează platforma"],
+  ["invoice_issuer", "Invoice Issuer", "Firma care emite facturile"],
+  ["platform_name", "Platform Name", "Ex: Cartoonix"],
+  ["platform_url", "Platform URL", "Ex: https://cartoonix.ro"],
+];
+
+const LegalEntities = () => {
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState(null);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => { if (open && !form) api.get("/admin/settings/legal-entities").then(({ data }) => setForm(data)).catch(() => toast.error("Nu am putut încărca datele juridice")); }, [open, form]);
+  const save = async () => {
+    setSaving(true);
+    try { const { data } = await api.post("/admin/settings/legal-entities", form); setForm(data); toast.success("Datele juridice au fost salvate"); }
+    catch { toast.error("Salvarea a eșuat"); } finally { setSaving(false); }
+  };
+  return (
+    <div className="bg-[#141414] border border-white/10 rounded-2xl p-5" data-testid="legal-entities">
+      <button onClick={() => setOpen((o) => !o)} className="w-full flex items-center gap-2 text-left" data-testid="legal-entities-toggle">
+        <Building2 className="h-5 w-5 text-[#38bdf8]" />
+        <span className="font-display text-lg">Date juridice pentru rapoartele de dispută</span>
+        <span className="ml-auto text-xs text-white/40">{open ? "Ascunde" : "Editează"}</span>
+      </button>
+      {open && form && (
+        <div className="mt-4 space-y-3">
+          <p className="text-xs text-white/50">Apar în fiecare raport PDF (și pentru tranzacțiile vechi). Câmpurile goale folosesc datele de pe facturi.</p>
+          {ENTITY_FIELDS.map(([k, label, ph]) => (
+            <div key={k}>
+              <label className="text-xs text-white/50 mb-1 block">{label}</label>
+              <input data-testid={`legal-${k}`} value={form[k] || ""} onChange={(e) => setForm((f) => ({ ...f, [k]: e.target.value }))} placeholder={ph} className={input} />
+            </div>
+          ))}
+          <button onClick={save} disabled={saving} data-testid="legal-entities-save" className="px-4 py-2 rounded-lg bg-[#ec1c24] text-white text-sm font-bold disabled:opacity-50">{saving ? "Se salvează..." : "Salvează"}</button>
+        </div>
+      )}
+    </div>
+  );
 };
 
 const LedgerRow = ({ e }) => (
@@ -142,6 +183,33 @@ export const AdminDonations = () => {
   const [ch, setCh] = useState("");
   const [evidenceBusy, setEvidenceBusy] = useState(null);
   const [syncBusy, setSyncBusy] = useState(null);
+  const [extraBusy, setExtraBusy] = useState(null);
+
+  const exportRecords = async (d) => {
+    setExtraBusy(`rec-${d.session_id}`);
+    await downloadFile(`/admin/donations/${encodeURIComponent(d.session_id)}/evidence-data?kind=records`, `original_records_${d.session_id.slice(0, 24)}.csv`);
+    setExtraBusy(null);
+  };
+  const exportStripe = async (d) => {
+    setExtraBusy(`stripe-${d.session_id}`);
+    try {
+      const { data } = await api.get(`/admin/donations/${encodeURIComponent(d.session_id)}/evidence-data`, { params: { kind: "stripe" } });
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+      const a = document.createElement("a");
+      a.href = url; a.download = `stripe_payment_details_${d.payment_intent_id || d.session_id.slice(0, 24)}.json`;
+      document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+    } catch (e) { toast.error(e.response?.data?.detail || "Nu am putut prelua detaliile Stripe"); }
+    setExtraBusy(null);
+  };
+  const copyResponse = async (d) => {
+    setExtraBusy(`resp-${d.session_id}`);
+    try {
+      const { data } = await api.get(`/admin/donations/${encodeURIComponent(d.session_id)}/evidence-data`, { params: { kind: "response" } });
+      await navigator.clipboard.writeText(data.text);
+      toast.success("Răspunsul de dispută (în engleză) a fost copiat");
+    } catch (e) { toast.error(e.response?.data?.detail || "Nu am putut copia răspunsul"); }
+    setExtraBusy(null);
+  };
   const [recon, setRecon] = useState(null);
   const [reconBusy, setReconBusy] = useState(false);
   const [page, setPage] = useState(1);
@@ -327,6 +395,11 @@ export const AdminDonations = () => {
                       >
                         <FileWarning className="h-3.5 w-3.5" /> {evidenceBusy === d.session_id ? "Se generează..." : "Generate Dispute Evidence"}
                       </button>
+                      <div className="flex gap-1">
+                        <button title="Export Original Transaction Records – CSV" data-testid={`donation-records-${d.session_id}`} disabled={!!extraBusy} onClick={() => exportRecords(d)} className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-50"><FileSpreadsheet className="h-3.5 w-3.5" /></button>
+                        <button title="Export Stripe Payment Details" data-testid={`donation-stripe-details-${d.session_id}`} disabled={!!extraBusy} onClick={() => exportStripe(d)} className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-50"><CreditCard className="h-3.5 w-3.5" /></button>
+                        <button title="Copy Dispute Response (English)" data-testid={`donation-copy-response-${d.session_id}`} disabled={!!extraBusy} onClick={() => copyResponse(d)} className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-50"><Copy className="h-3.5 w-3.5" /></button>
+                      </div>
                       {(!d.payment_intent_id || !d.charge_id) && (
                         <button
                           data-testid={`donation-sync-${d.session_id}`}
@@ -387,6 +460,8 @@ export const AdminDonations = () => {
           </div>
         )}
       </div>
+
+      <LegalEntities />
 
       <AdminNixAudit />
 
