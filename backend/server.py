@@ -1003,6 +1003,10 @@ async def _fulfill_session(session_id: str):
     )
     if res.modified_count == 0:
         return  # altă cale (webhook/poll) a onorat deja tranzacția
+    try:
+        await _assign_invoice_number(record["_id"])
+    except Exception as e:
+        logger.error(f"invoice number assign failed for {session_id}: {e}")
     user_id = record.get("user_id")
     if not user_id:
         return
@@ -1150,17 +1154,66 @@ INVOICE_PRODUCTS = {
 }
 
 
+def _paid_date(t: dict) -> str:
+    return t.get("updated_at") or t.get("created_at") or ""
+
+
+async def _assign_invoice_number(txn_oid) -> Optional[str]:
+    """Give a paid transaction a site-wide unique, sequential invoice number
+    (CTX-<year>-<seq>, sequence restarts every year). Idempotent and race-safe:
+    only the caller that wins the 'claim' step consumes a counter value, so no gaps."""
+    t = await db.payment_transactions.find_one({"_id": txn_oid})
+    if not t or t.get("payment_status") != "paid" or t.get("product") not in INVOICE_PRODUCTS:
+        return None
+    if t.get("invoice_number"):
+        return t["invoice_number"]
+    claim = await db.payment_transactions.update_one(
+        {"_id": txn_oid, "invoice_number": {"$exists": False}, "invoice_claimed": {"$ne": True}},
+        {"$set": {"invoice_claimed": True}},
+    )
+    if claim.modified_count == 0:
+        t = await db.payment_transactions.find_one({"_id": txn_oid})
+        return (t or {}).get("invoice_number")
+    paid = _paid_date(t)
+    year = paid[:4] if paid else str(datetime.now(timezone.utc).year)
+    from pymongo import ReturnDocument
+    ctr = await db.counters.find_one_and_update(
+        {"_id": f"invoice_{year}"}, {"$inc": {"seq": 1}}, upsert=True, return_document=ReturnDocument.AFTER)
+    number = f"CTX-{year}-{str(ctr['seq']).zfill(4)}"
+    await db.payment_transactions.update_one({"_id": txn_oid}, {"$set": {"invoice_number": number}})
+    return number
+
+
+async def _renumber_invoices_once():
+    """One-time migration: renumber ALL existing paid invoices site-wide in chronological order."""
+    flag = await db.settings.update_one({"key": "invoice_numbering_global_v1"},
+                                        {"$setOnInsert": {"key": "invoice_numbering_global_v1", "started_at": datetime.now(timezone.utc).isoformat()}},
+                                        upsert=True)
+    if flag.upserted_id is None:
+        return
+    await db.payment_transactions.update_many({}, {"$unset": {"invoice_number": "", "invoice_claimed": ""}})
+    await db.counters.delete_many({"_id": {"$regex": "^invoice_"}})
+    txns = await db.payment_transactions.find(
+        {"payment_status": "paid", "product": {"$in": list(INVOICE_PRODUCTS.keys())}},
+        {"_id": 1, "updated_at": 1, "created_at": 1}).to_list(100000)
+    txns.sort(key=_paid_date)
+    for t in txns:
+        await _assign_invoice_number(t["_id"])
+    logger.info(f"Invoice renumbering done: {len(txns)} invoices")
+
+
 @api_router.get("/invoices")
 async def list_invoices(user: dict = Depends(get_current_user)):
     txns = await db.payment_transactions.find({
         "user_id": uid_of(user),
         "product": {"$in": list(INVOICE_PRODUCTS.keys())},
         "payment_status": "paid",
-    }).sort("created_at", 1).to_list(500)
+    }).to_list(500)
+    txns.sort(key=_paid_date)
     invoices = []
-    for i, t in enumerate(txns, start=1):
-        created = t.get("updated_at") or t.get("created_at") or ""
-        year = created[:4] if created else str(datetime.now(timezone.utc).year)
+    for t in txns:
+        created = _paid_date(t)
+        number = t.get("invoice_number") or await _assign_invoice_number(t["_id"])
         sid = t.get("session_id", "")
         meta = INVOICE_PRODUCTS[t.get("product")]
         description = meta["description"]
@@ -1168,7 +1221,7 @@ async def list_invoices(user: dict = Depends(get_current_user)):
             description += f" — {int(t.get('points'))} NIX primiți"
         invoices.append({
             "id": sid or str(t.get("_id")),
-            "number": f"CTX-{year}-{str(i).zfill(4)}",
+            "number": number,
             "date": created,
             "type": meta["type"],
             "product": meta["product"],
@@ -6479,6 +6532,10 @@ SAMPLE_VIDEOS = [
 
 @app.on_event("startup")
 async def startup():
+    try:
+        await _renumber_invoices_once()
+    except Exception as e:
+        logger.error(f"Invoice renumbering failed: {e}")
     # Index creation is best-effort: on a large/imported production DB a unique index can fail
     # (e.g. duplicate emails) — that must NOT crash startup and take the whole API down (520).
     try:
