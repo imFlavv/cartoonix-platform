@@ -5980,81 +5980,108 @@ async def admin_dispute_evidence(session_id: str, request: Request, admin: dict 
 
 class ReconcileInput(BaseModel):
     dry_run: bool = True
+    session_id: Optional[str] = None   # sync ONE transaction
+    user_id: Optional[str] = None      # sync all transactions of ONE user
+    limit: int = 40                    # global batches stay small so the request never times out
+
+
+async def _reconcile_one(t: dict, dry_run: bool, admin: dict) -> dict:
+    """Recover Stripe ids for ONE paid transaction. Writes only when every check passes, into a separate
+    `reconciliation` sub-document, after snapshotting the original document."""
+    from starlette.concurrency import run_in_threadpool
+    sid = t.get("session_id") or ""
+    if not sid.startswith("cs_"):
+        return {"session_id": sid, "result": "ambiguous", "reason": "no Checkout Session id"}
+    try:
+        try:
+            sess = await run_in_threadpool(stripe.checkout.Session.retrieve, sid, expand=["payment_intent"])
+        except stripe.InvalidRequestError:
+            raise
+        except Exception:
+            sess = await run_in_threadpool(stripe.checkout.Session.retrieve, sid)
+    except Exception as e:
+        msg = getattr(e, "user_message", None) or str(e)
+        return {"session_id": sid, "result": "error", "error": f"{type(e).__name__}: {msg}"[:300]}
+    checks, problems = [], []
+    if _sobj_get(sess, "id") == sid:
+        checks.append("session id match")
+    md = _sobj_get(sess, "metadata") or {}
+    md_uid = _sobj_get(md, "user_id")
+    if md_uid:
+        (checks if md_uid == t.get("user_id") else problems).append("metadata.user_id")
+    else:
+        em = (_sobj_get(_sobj_get(sess, "customer_details"), "email") or _sobj_get(sess, "customer_email") or "").lower()
+        (checks if em and em == (t.get("email") or "").lower() else problems).append("customer e-mail")
+    if t.get("product") == "cartoonix_donation":
+        (checks if _sobj_get(sess, "amount_total") == int(round(float(t.get("amount") or 0) * 100)) else problems).append("amount")
+    (checks if (_sobj_get(sess, "currency") or "").lower() == (t.get("currency") or "").lower() else problems).append("currency")
+    (checks if _sobj_get(sess, "payment_status") in ("paid", "no_payment_required") else problems).append("payment status paid")
+    pi = _sobj_get(sess, "payment_intent")
+    pi_id, charge_id, cust = _sobj_id(pi), None, _sobj_id(_sobj_get(sess, "customer"))
+    confirmed_at = None
+    if pi_id:
+        try:
+            pi_obj = pi if not isinstance(pi, str) else await run_in_threadpool(stripe.PaymentIntent.retrieve, pi_id)
+            charge_id = _sobj_id(_sobj_get(pi_obj, "latest_charge"))
+            cust = cust or _sobj_id(_sobj_get(pi_obj, "customer"))
+            confirmed_at = _epoch_iso(_sobj_get(pi_obj, "created"))
+            (checks if _sobj_get(pi_obj, "amount_received") == _sobj_get(sess, "amount_total") else problems).append("payment intent amount")
+            if not charge_id:  # older API versions: charges list
+                ch_list = _sobj_get(_sobj_get(pi_obj, "charges"), "data") or []
+                charge_id = _sobj_id(ch_list[0]) if ch_list else None
+        except Exception as e:
+            problems.append(f"payment intent lookup ({type(e).__name__}: {str(e)[:80]})")
+    else:
+        problems.append("no payment intent on session")
+    if problems:
+        return {"session_id": sid, "result": "ambiguous", "reason": "failed checks: " + ", ".join(problems),
+                "payment_intent_id": pi_id}
+    rec = {"payment_intent_id": pi_id, "charge_id": charge_id, "customer_id": cust, "payment_created_at": confirmed_at,
+           "source": "Stripe API: checkout.sessions.retrieve + payment_intents.retrieve (by stored Checkout Session id)",
+           "checks": checks, "reconciled_at": datetime.now(timezone.utc).isoformat(), "reconciled_by": admin.get("email")}
+    if not dry_run:
+        snap = dict(t)
+        snap["_orig_id"] = snap.pop("_id")
+        await db.db_backup_snapshots.insert_one({"collection": "payment_transactions", "reason": "before stripe reconciliation",
+                                                 "taken_at": rec["reconciled_at"], "by": admin.get("email"), "document": snap})
+        await db.payment_transactions.update_one({"_id": t["_id"], "reconciliation": {"$exists": False}},
+                                                 {"$set": {"reconciliation": rec}})
+        await db.stripe_reconciliation_log.insert_one({"id": str(uuid.uuid4()), "session_id": sid, **rec})
+    return {"session_id": sid, "result": "matched", "payment_intent_id": pi_id, "charge_id": charge_id, "customer_id": cust}
 
 
 @api_router.post("/admin/stripe/reconcile")
 async def admin_stripe_reconcile(data: ReconcileInput, admin: dict = Depends(require_admin)):
-    """Recover pi_/ch_/cus_ for historical paid transactions. Only unambiguous matches are stored, in a
-    SEPARATE `reconciliation` sub-document (original fields, balances and amounts are never modified).
-    A backup of the affected collections is made before any write."""
-    from starlette.concurrency import run_in_threadpool
-    cands = await db.payment_transactions.find({
-        "payment_status": "paid", "product": {"$in": list(INVOICE_PRODUCTS.keys())},
-        "stripe_payment_intent_id": {"$in": [None, ""]}, "reconciliation": {"$exists": False},
-    }).to_list(5000)
-    backup = None
-    if not data.dry_run and cands:
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-        backup = {}
-        for coll in ("payment_transactions", "points_ledger"):
-            name = f"backup_{stamp}_{coll}"
-            await db[coll].aggregate([{"$match": {}}, {"$out": name}]).to_list(None)
-            backup[coll] = name
-        await db.db_backups.insert_one({"id": str(uuid.uuid4()), "created_at": datetime.now(timezone.utc).isoformat(),
-                                        "reason": "before stripe reconciliation", "collections": backup, "by": admin.get("email")})
+    """Recover pi_/ch_/cus_ for paid transactions missing them: one transaction, one user, or a small batch."""
+    if not STRIPE_API_KEY:
+        raise HTTPException(status_code=500, detail="Stripe nu este configurat pe server (lipsește cheia).")
+    q = {"payment_status": "paid", "product": {"$in": list(INVOICE_PRODUCTS.keys())},
+         "stripe_payment_intent_id": {"$in": [None, ""]}, "reconciliation": {"$exists": False}}
+    if data.session_id:
+        q = {"session_id": data.session_id.strip(), "payment_status": "paid"}
+    elif data.user_id:
+        q["user_id"] = data.user_id.strip()
+    total = await db.payment_transactions.count_documents(q)
+    limit = max(1, min(int(data.limit or 40), 100))
+    cands = await db.payment_transactions.find(q).sort("created_at", -1).limit(limit).to_list(limit)
     _stripe_configure()
-    matched, ambiguous, errors = [], [], []
+    results = []
     for t in cands:
-        sid = t.get("session_id") or ""
-        if not sid.startswith("cs_"):
-            ambiguous.append({"session_id": sid, "reason": "no Checkout Session id"})
+        v = _donation_stripe_view(t)
+        if data.session_id and v["payment_intent_id"] and v["charge_id"]:
+            results.append({"session_id": t.get("session_id"), "result": "already", "payment_intent_id": v["payment_intent_id"],
+                            "charge_id": v["charge_id"]})
             continue
-        try:
-            try:
-                sess = await run_in_threadpool(stripe.checkout.Session.retrieve, sid, expand=["payment_intent"])
-            except Exception:
-                sess = await run_in_threadpool(stripe.checkout.Session.retrieve, sid)
-        except Exception as e:
-            errors.append({"session_id": sid, "error": str(e)[:200]})
-            continue
-        checks, problems = [], []
-        if _sobj_get(sess, "id") == sid:
-            checks.append("session id match")
-        md = _sobj_get(sess, "metadata") or {}
-        if _sobj_get(md, "user_id"):
-            (checks if _sobj_get(md, "user_id") == t.get("user_id") else problems).append("metadata.user_id")
-        else:
-            em = (_sobj_get(_sobj_get(sess, "customer_details"), "email") or _sobj_get(sess, "customer_email") or "").lower()
-            (checks if em and em == (t.get("email") or "").lower() else problems).append("customer e-mail")
-        if t.get("product") == "cartoonix_donation":
-            (checks if _sobj_get(sess, "amount_total") == int(round(float(t.get("amount") or 0) * 100)) else problems).append("amount")
-        (checks if (_sobj_get(sess, "currency") or "").lower() == (t.get("currency") or "").lower() else problems).append("currency")
-        (checks if _sobj_get(sess, "payment_status") in ("paid", "no_payment_required") else problems).append("payment status paid")
-        pi = _sobj_get(sess, "payment_intent")
-        pi_id = _sobj_id(pi)
-        charge_id = None
-        if pi_id:
-            try:
-                pi_obj = pi if not isinstance(pi, str) else await run_in_threadpool(stripe.PaymentIntent.retrieve, pi_id)
-                charge_id = _sobj_id(_sobj_get(pi_obj, "latest_charge"))
-                (checks if _sobj_get(pi_obj, "amount_received") == _sobj_get(sess, "amount_total") else problems).append("payment intent amount")
-            except Exception as e:
-                problems.append(f"payment intent lookup ({str(e)[:60]})")
-        else:
-            problems.append("no payment intent")
-        if problems:
-            ambiguous.append({"session_id": sid, "reason": "failed checks: " + ", ".join(problems)})
-            continue
-        rec = {"payment_intent_id": pi_id, "charge_id": charge_id, "customer_id": _sobj_id(_sobj_get(sess, "customer")),
-               "source": "Stripe API: checkout.sessions.retrieve + payment_intents.retrieve (by stored Checkout Session id)",
-               "checks": checks, "reconciled_at": datetime.now(timezone.utc).isoformat(), "reconciled_by": admin.get("email")}
-        matched.append({"session_id": sid, **{k: rec[k] for k in ("payment_intent_id", "charge_id", "customer_id")}})
-        if not data.dry_run:
-            await db.payment_transactions.update_one({"_id": t["_id"], "reconciliation": {"$exists": False}},
-                                                     {"$set": {"reconciliation": rec}})
-            await db.stripe_reconciliation_log.insert_one({"id": str(uuid.uuid4()), "session_id": sid, **rec})
-    return {"dry_run": data.dry_run, "candidates": len(cands), "matched": matched, "ambiguous": ambiguous,
-            "errors": errors, "backup": backup}
+        if data.session_id and t.get("reconciliation"):
+            # previous partial reconciliation (e.g. charge missing): allow a fresh attempt
+            await db.payment_transactions.update_one({"_id": t["_id"]}, {"$rename": {"reconciliation": "reconciliation_previous"}})
+            t.pop("reconciliation", None)
+        results.append(await _reconcile_one(t, data.dry_run, admin))
+    matched = [r for r in results if r["result"] in ("matched", "already")]
+    return {"dry_run": data.dry_run, "candidates": total, "processed": len(cands), "remaining": max(0, total - len(cands)) if data.dry_run else max(0, total - len([r for r in results if r["result"] == "matched"])),
+            "stripe_mode": stripe_mode(), "matched": matched,
+            "ambiguous": [r for r in results if r["result"] == "ambiguous"],
+            "errors": [r for r in results if r["result"] == "error"], "backup": "per-document snapshots in db_backup_snapshots" if not data.dry_run else None}
 
 
 # ---------- Advent calendar (days 7..24 December, Romania time) ----------

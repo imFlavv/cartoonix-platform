@@ -26,6 +26,22 @@ const downloadBlob = async (url, filename) => {
   }
 };
 
+// Sync Stripe ids (pi_/ch_) for ONE transaction or ONE user; shows Stripe's exact error if it fails.
+export const syncStripe = async (body) => {
+  try {
+    const { data } = await api.post("/admin/stripe/reconcile", { dry_run: false, limit: 100, ...body });
+    const ok = data.matched.length;
+    const bad = [...data.ambiguous.map((a) => `${a.session_id?.slice(0, 18)}…: ${a.reason}`), ...data.errors.map((e) => `${e.session_id?.slice(0, 18)}…: ${e.error}`)];
+    if (ok && !bad.length) toast.success(`Sincronizat: ${ok} tranzacți${ok === 1 ? "e" : "i"} cu ID-uri Stripe.`);
+    else if (!ok && !bad.length) toast(data.candidates ? "Nimic de sincronizat." : "Nu există tranzacții fără ID-uri Stripe.");
+    else toast.error(`${ok} sincronizate, ${bad.length} cu probleme`, { description: bad.slice(0, 3).join("\n"), duration: 12000 });
+    return data;
+  } catch (e) {
+    toast.error(e.response?.data?.detail || "Sincronizarea cu Stripe a eșuat");
+    return null;
+  }
+};
+
 const LedgerRow = ({ e }) => (
   <div data-testid={`ledger-entry-${e.created_at}`} className="flex items-center justify-between gap-3 p-3 rounded-xl bg-white/[0.03] border border-white/5">
     <div className="min-w-0">
@@ -38,9 +54,10 @@ const LedgerRow = ({ e }) => (
   </div>
 );
 
-const UserLedgerModal = ({ userId, onClose }) => {
+const UserLedgerModal = ({ userId, onClose, onSynced }) => {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
 
   useEffect(() => {
     if (!userId) return;
@@ -86,6 +103,14 @@ const UserLedgerModal = ({ userId, onClose }) => {
             <div className="flex items-center justify-between">
               <h3 className="font-display text-lg">Toate tranzacțiile NIX</h3>
               <button
+                data-testid="sync-user-stripe-btn"
+                disabled={syncing}
+                onClick={async () => { setSyncing(true); const r = await syncStripe({ user_id: userId }); setSyncing(false); if (r) onSynced?.(); }}
+                className="ml-auto mr-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#635bff]/20 text-[#a78bfa] hover:bg-[#635bff]/30 text-xs font-bold transition-colors disabled:opacity-50"
+              >
+                <RefreshCcw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} /> Sincronizează Stripe (acest utilizator)
+              </button>
+              <button
                 data-testid="export-user-ledger-btn"
                 onClick={() => downloadBlob(`/admin/users/${userId}/nix-ledger/export`, `istoric_nix_${data.user.name || userId}.csv`)}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold transition-colors"
@@ -116,6 +141,7 @@ export const AdminDonations = () => {
   const [pi, setPi] = useState("");
   const [ch, setCh] = useState("");
   const [evidenceBusy, setEvidenceBusy] = useState(null);
+  const [syncBusy, setSyncBusy] = useState(null);
   const [recon, setRecon] = useState(null);
   const [reconBusy, setReconBusy] = useState(false);
   const [page, setPage] = useState(1);
@@ -162,7 +188,7 @@ export const AdminDonations = () => {
     if (!dryRun && !window.confirm("Se face backup, apoi se salvează ID-urile Stripe verificate (separat, fără a modifica datele originale). Continui?")) return;
     setReconBusy(true);
     try {
-      const { data } = await api.post("/admin/stripe/reconcile", { dry_run: dryRun });
+      const { data } = await api.post("/admin/stripe/reconcile", { dry_run: dryRun, limit: 40 });
       setRecon(data);
       if (!dryRun) { toast.success(`Reconciliere aplicată: ${data.matched.length} tranzacții`); load(1); }
     } catch (e) {
@@ -301,6 +327,16 @@ export const AdminDonations = () => {
                       >
                         <FileWarning className="h-3.5 w-3.5" /> {evidenceBusy === d.session_id ? "Se generează..." : "Generate Dispute Evidence"}
                       </button>
+                      {(!d.payment_intent_id || !d.charge_id) && (
+                        <button
+                          data-testid={`donation-sync-${d.session_id}`}
+                          disabled={syncBusy === d.session_id}
+                          onClick={async () => { setSyncBusy(d.session_id); const r = await syncStripe({ session_id: d.session_id }); setSyncBusy(null); if (r) load(page); }}
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#ffcc00]/15 text-[#ffcc00] hover:bg-[#ffcc00]/25 text-xs font-bold whitespace-nowrap w-fit disabled:opacity-50"
+                        >
+                          <RefreshCcw className={`h-3.5 w-3.5 ${syncBusy === d.session_id ? "animate-spin" : ""}`} /> Sincronizează pi_/ch_
+                        </button>
+                      )}
                       {d.stripe_url && (
                         <a href={d.stripe_url} target="_blank" rel="noreferrer" data-testid={`donation-stripe-link-${d.session_id}`} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#635bff]/15 text-[#a78bfa] hover:bg-[#635bff]/25 text-xs font-bold whitespace-nowrap w-fit">
                           <ExternalLink className="h-3.5 w-3.5" /> Stripe Dashboard
@@ -345,7 +381,7 @@ export const AdminDonations = () => {
         </div>
         {recon && (
           <div className="mt-3 text-xs text-white/70 space-y-1" data-testid="reconcile-result">
-            <p>{recon.dry_run ? "Simulare" : "Aplicat"}: {recon.candidates} tranzacții fără ID-uri Stripe · {recon.matched.length} potrivite · {recon.ambiguous.length} ambigue · {recon.errors.length} erori{recon.backup ? ` · backup: ${Object.values(recon.backup).join(", ")}` : ""}</p>
+            <p>{recon.dry_run ? "Simulare" : "Aplicat"} (mod Stripe: {recon.stripe_mode}): {recon.candidates} tranzacții fără ID-uri Stripe · procesate acum {recon.processed} · {recon.matched.length} potrivite · {recon.ambiguous.length} ambigue · {recon.errors.length} erori · rămase {recon.remaining}{recon.backup ? ` · backup: ${recon.backup}` : ""}</p>
             {recon.ambiguous.slice(0, 10).map((a) => <p key={a.session_id} className="text-white/40 font-mono">{a.session_id}: {a.reason}</p>)}
             {recon.errors.slice(0, 10).map((a) => <p key={a.session_id} className="text-[#ff6b70] font-mono">{a.session_id}: {a.error}</p>)}
           </div>
@@ -354,7 +390,7 @@ export const AdminDonations = () => {
 
       <AdminNixAudit />
 
-      <UserLedgerModal userId={detailUserId} onClose={() => setDetailUserId(null)} />
+      <UserLedgerModal userId={detailUserId} onClose={() => setDetailUserId(null)} onSynced={() => load(page)} />
     </div>
   );
 };
