@@ -16,6 +16,7 @@ from datetime import datetime, timezone, timedelta
 from bson import ObjectId
 from fastapi.responses import StreamingResponse, Response
 from oidc_provider import create_oidc_router, ensure_oidc_indexes
+from nix_audit import AuditContextMiddleware, audit_log, ensure_audit_indexes, verify_integrity, current_request_context
 import logging
 import bcrypt
 import jwt
@@ -745,6 +746,18 @@ async def login(data: LoginInput, request: Request):
     await db.users.update_one({"_id": user["_id"]}, {"$set": {"last_ip": ip, "last_login": now_iso, "last_active": now_iso}})
     user["last_ip"] = ip
     token = create_access_token(uid_of(user), email)
+    try:
+        ctx = current_request_context()
+        await db.auth_audit_log.insert_one({
+            "id": "auth_" + uuid.uuid4().hex, "user_id": uid_of(user), "email": user.get("email"), "event": "login_password",
+            "at": datetime.now(timezone.utc).isoformat(timespec="microseconds"),
+            "ip": ctx.get("ip"), "ip_source": ctx.get("ip_source"), "ip_country": ctx.get("ip_country"),
+            "user_agent": ctx.get("user_agent"),
+            "session_audit_id": "sess_" + hashlib.sha256(token.encode()).hexdigest()[:24],  # fingerprint only, never the token
+            "expires_at": datetime.now(timezone.utc) + timedelta(days=730),
+        })
+    except Exception as e:
+        logger.error(f"auth audit failed: {e}")
     return {"token": token, "user": serialize_user(user)}
 
 
@@ -990,16 +1003,156 @@ def _stripe_configure():
         stripe.api_base = "https://api.stripe.com"
 
 
-async def _fulfill_session(session_id: str):
+def _sobj_get(o, key, default=None):
+    if o is None:
+        return default
+    if isinstance(o, dict):
+        return o.get(key, default)
+    return getattr(o, key, default) if not hasattr(o, "get") else o.get(key, default)
+
+
+def _sobj_id(o):
+    if o is None:
+        return None
+    if isinstance(o, str):
+        return o
+    return _sobj_get(o, "id")
+
+
+def _epoch_iso(ts) -> Optional[str]:
+    try:
+        return datetime.fromtimestamp(int(ts), tz=timezone.utc).isoformat()
+    except Exception:
+        return None
+
+
+def stripe_mode() -> str:
+    return "live" if STRIPE_API_KEY.startswith(("sk_live", "rk_live")) else "test"
+
+
+def stripe_dashboard_url(pi: Optional[str] = None, session_id: Optional[str] = None) -> Optional[str]:
+    base = "https://dashboard.stripe.com" + ("" if stripe_mode() == "live" else "/test")
+    if pi:
+        return f"{base}/payments/{pi}"
+    if session_id:
+        return f"{base}/checkout/sessions/{session_id}"
+    return None
+
+
+async def _stripe_verify_session(session_id: str) -> Optional[dict]:
+    """SERVER-SIDE verification: fetch the Checkout Session straight from Stripe (never trust a
+    webhook payload or the browser). Returns verified payment facts, or None if not paid."""
+    from starlette.concurrency import run_in_threadpool
+    _stripe_configure()
+    session = None
+    try:
+        session = await run_in_threadpool(
+            stripe.checkout.Session.retrieve, session_id, expand=["payment_intent", "payment_intent.latest_charge"])
+    except Exception as e:
+        logger.warning(f"[stripe-verify] expanded retrieve failed for {session_id}: {e}; retrying plain")
+        session = await run_in_threadpool(stripe.checkout.Session.retrieve, session_id)
+    s_status = _sobj_get(session, "status")
+    p_status = _sobj_get(session, "payment_status")
+    if not (s_status == "complete" or p_status in ("paid", "no_payment_required")):
+        return None
+    pi = _sobj_get(session, "payment_intent")
+    charge = _sobj_get(pi, "latest_charge") if pi is not None and not isinstance(pi, str) else None
+    if isinstance(pi, str):  # not expanded -> try to fetch the PaymentIntent for the charge id
+        try:
+            pi_obj = await run_in_threadpool(stripe.PaymentIntent.retrieve, pi)
+            charge = _sobj_get(pi_obj, "latest_charge")
+            pi = pi_obj
+        except Exception as e:
+            logger.warning(f"[stripe-verify] PaymentIntent retrieve failed: {e}")
+    charge_obj = charge if (charge is not None and not isinstance(charge, str)) else None
+    md = _sobj_get(session, "metadata") or {}
+    return {
+        "session_id": session_id,
+        "payment_intent_id": _sobj_id(pi),
+        "charge_id": _sobj_id(charge),
+        "customer_id": _sobj_id(_sobj_get(session, "customer")),
+        "amount_total": _sobj_get(session, "amount_total"),
+        "currency": (_sobj_get(session, "currency") or "").lower() or None,
+        "session_status": s_status,
+        "payment_status": p_status,
+        "metadata_user_id": _sobj_get(md, "user_id"),
+        "metadata_product": _sobj_get(md, "product"),
+        "livemode": bool(_sobj_get(session, "livemode")),
+        "payment_confirmed_at": _epoch_iso(_sobj_get(charge_obj, "created")) if charge_obj else
+                                _epoch_iso(_sobj_get(pi, "created")) if pi is not None and not isinstance(pi, str) else None,
+        "charge_status": _sobj_get(charge_obj, "status") if charge_obj else None,
+        # safe card summary only (never full PAN / CVV)
+        "card_brand": _sobj_get(_sobj_get(_sobj_get(charge_obj, "payment_method_details"), "card"), "brand") if charge_obj else None,
+        "card_last4": _sobj_get(_sobj_get(_sobj_get(charge_obj, "payment_method_details"), "card"), "last4") if charge_obj else None,
+        "card_country": _sobj_get(_sobj_get(_sobj_get(charge_obj, "payment_method_details"), "card"), "country") if charge_obj else None,
+        "receipt_url": _sobj_get(charge_obj, "receipt_url") if charge_obj else None,
+    }
+
+
+async def _audit_safe(**kw):
+    try:
+        return await audit_log(db, **kw)
+    except Exception as e:  # audit must never break the business flow
+        logger.error(f"[audit] write failed: {e} ({kw.get('source')}/{kw.get('action')})")
+        return None
+
+
+async def _inc_balance(user: dict, field: str, delta: int, *, source: str, product: Optional[str] = None,
+                       quantity: int = 1, purchase_id: Optional[str] = None, details: Optional[dict] = None) -> Optional[int]:
+    """Atomic credit of NIX ('points') or Mystery Box keys ('spins') + immutable audit record."""
+    from pymongo import ReturnDocument
+    upd = await db.users.find_one_and_update({"_id": user["_id"]}, {"$inc": {field: int(delta)}},
+                                             return_document=ReturnDocument.AFTER)
+    after = int((upd or {}).get(field, 0) or 0)
+    await _audit_safe(user=upd or user, action="credit" if field == "points" else "key_credit",
+                      asset="NIX" if field == "points" else "KEY", delta=int(delta), balance_after=after,
+                      source=source, product=product, quantity=quantity, purchase_id=purchase_id, details=details)
+    return after
+
+
+async def _fulfill_session(session_id: str, *, event_id: Optional[str] = None, verified_via: str = "payment_status_poll"):
     """Idempotent: marchează tranzacția plătită și acordă beneficiul (PLUS sau puncte)
-    exact o singură dată (garda pe modified_count previne dubla creditare)."""
+    exact o singură dată (garda pe modified_count previne dubla creditare).
+    Creditarea are loc DOAR după verificarea server-side a sesiunii direct la Stripe."""
     record = await db.payment_transactions.find_one({"session_id": session_id})
     if not record or record.get("payment_status") == "paid":
         return
+    try:
+        facts = await _stripe_verify_session(session_id)
+    except Exception as e:
+        logger.error(f"[fulfill] Stripe verification failed for {session_id}: {e} — NOT crediting")
+        return
+    if not facts:
+        logger.info(f"[fulfill] {session_id} not paid according to Stripe — NOT crediting")
+        return
+    product = record.get("product")
+    if facts.get("metadata_user_id") and record.get("user_id") and facts["metadata_user_id"] != record["user_id"]:
+        logger.error(f"[fulfill] user mismatch for {session_id} — NOT crediting")
+        return
+    if product == "cartoonix_donation" and facts.get("amount_total") is not None and \
+            int(facts["amount_total"]) != int(round(float(record.get("amount") or 0) * 100)):
+        logger.error(f"[fulfill] amount mismatch for {session_id} ({facts['amount_total']}) — NOT crediting")
+        return
+    now_iso = datetime.now(timezone.utc).isoformat(timespec="microseconds")
+    stripe_fields = {
+        "stripe_payment_intent_id": facts.get("payment_intent_id"),
+        "stripe_charge_id": facts.get("charge_id"),
+        "stripe_customer_id": facts.get("customer_id"),
+        "stripe_event_id": event_id,
+        "stripe_livemode": facts.get("livemode"),
+        "stripe_amount_total": facts.get("amount_total"),
+        "stripe_currency": facts.get("currency"),
+        "stripe_payment_status": facts.get("payment_status"),
+        "stripe_charge_status": facts.get("charge_status"),
+        "stripe_card": {"brand": facts.get("card_brand"), "last4": facts.get("card_last4"), "country": facts.get("card_country")},
+        "stripe_receipt_url": facts.get("receipt_url"),
+        "payment_confirmed_at": facts.get("payment_confirmed_at") or now_iso,
+        "verified_at": now_iso,
+        "verified_via": verified_via,
+    }
     res = await db.payment_transactions.update_one(
         {"session_id": session_id, "payment_status": {"$ne": "paid"}},
-        {"$set": {"status": "completed", "payment_status": "paid",
-                  "updated_at": datetime.now(timezone.utc).isoformat()}},
+        {"$set": {"status": "completed", "payment_status": "paid", "updated_at": now_iso, **stripe_fields}},
     )
     if res.modified_count == 0:
         return  # altă cale (webhook/poll) a onorat deja tranzacția
@@ -1014,11 +1167,17 @@ async def _fulfill_session(session_id: str):
         target = await find_user_by_id(user_id)
         if not target:
             return
-        product = record.get("product")
         if product == "cartoonix_donation":
             pts = int(record.get("points", 0))
             if pts > 0:
-                await db.users.update_one({"_id": target["_id"]}, {"$inc": {"points": pts}})
+                from pymongo import ReturnDocument
+                upd = await db.users.find_one_and_update({"_id": target["_id"]}, {"$inc": {"points": pts}},
+                                                         return_document=ReturnDocument.AFTER)
+                after = int((upd or {}).get("points", 0) or 0)
+                credited_at = datetime.now(timezone.utc).isoformat(timespec="microseconds")
+                stripe_ids = {"payment_intent_id": facts.get("payment_intent_id"), "charge_id": facts.get("charge_id"),
+                              "checkout_session_id": session_id, "customer_id": facts.get("customer_id"),
+                              "event_id": event_id, "livemode": facts.get("livemode")}
                 await db.points_ledger.insert_one({
                     "user_id": user_id,
                     "type": "donation",
@@ -1026,8 +1185,24 @@ async def _fulfill_session(session_id: str):
                     "amount": record.get("amount"),
                     "currency": record.get("currency"),
                     "session_id": session_id,
-                    "created_at": datetime.now(timezone.utc).isoformat(),
+                    "balance_before": after - pts,
+                    "balance_after": after,
+                    "stripe_payment_intent_id": facts.get("payment_intent_id"),
+                    "stripe_charge_id": facts.get("charge_id"),
+                    "created_at": credited_at,
                 })
+                await db.payment_transactions.update_one({"session_id": session_id}, {"$set": {
+                    "nix_credited": pts, "balance_before": after - pts, "balance_after": after, "credited_at": credited_at,
+                    "username": user_name(target), "email": record.get("email") or target.get("email"),
+                }})
+                await _audit_safe(user=upd or target, action="credit", asset="NIX", delta=pts, balance_after=after,
+                                  source="donation", product="NIX top-up (donation)", quantity=pts,
+                                  purchase_id=session_id, stripe_ids=stripe_ids, occurred_at=credited_at,
+                                  actor=f"system:{verified_via}",
+                                  details={"amount_paid": record.get("amount"), "currency": (record.get("currency") or "").upper(),
+                                           "payment_confirmed_at": stripe_fields["payment_confirmed_at"],
+                                           "payment_status": facts.get("payment_status"),
+                                           "base_points": record.get("base_points"), "bonus_percent": record.get("bonus_percent")})
         elif product == "xmas_charity":
             # Charity donation: no in-app benefit, just mark the pledge as paid.
             await db.xmas_donations.update_one(
@@ -1119,7 +1294,7 @@ async def payment_status(session_id: str, request: Request):
             logger.info(f"[pay-poll] {session_id} status={s_status} payment_status={p_status}")
             # "complete" acoperă și comenzile gratuite (voucher 100% -> no_payment_required).
             if s_status == "complete" or p_status in ("paid", "no_payment_required"):
-                await _grant_plus_for_session(session_id)
+                await _fulfill_session(session_id, verified_via="payment_status_poll")
                 record = await db.payment_transactions.find_one({"session_id": session_id})
         except Exception as e:
             logger.error(f"[pay-poll] status error for {session_id}: {e}")
@@ -1241,24 +1416,71 @@ async def list_invoices(user: dict = Depends(get_current_user)):
     }
 
 
-@api_router.post("/webhook/stripe")
-async def stripe_webhook(request: Request):
-    body_bytes = await request.body()
+async def _verify_stripe_event(request: Request) -> tuple:
+    """Returns (event_dict, verified_via). Signature check first; if that is not possible, the event
+    is re-fetched from Stripe by id. The payload itself is never trusted for crediting: fulfilment
+    always re-verifies the Checkout Session server-side."""
+    from starlette.concurrency import run_in_threadpool
+    payload = await request.body()
+    secret = os.environ.get("STRIPE_WEBHOOK_SECRET")
+    if secret:
+        try:
+            ev = stripe.Webhook.construct_event(payload, request.headers.get("stripe-signature", ""), secret)
+            return ev.to_dict() if hasattr(ev, "to_dict") else dict(ev), "webhook_signature"
+        except Exception as e:
+            logger.warning(f"[webhook] signature check failed ({e}); trying Event.retrieve")
     try:
-        event = json.loads(body_bytes.decode("utf-8"))
-    except Exception as e:
-        logger.error(f"[webhook] invalid payload: {e}")
+        raw = json.loads(payload.decode("utf-8"))
+    except Exception:
         raise HTTPException(status_code=400, detail="Webhook invalid")
+    evt_id = raw.get("id")
+    if not evt_id or not str(evt_id).startswith("evt_"):
+        raise HTTPException(status_code=400, detail="Webhook invalid")
+    try:
+        _stripe_configure()
+        ev = await run_in_threadpool(stripe.Event.retrieve, evt_id)
+        return ev.to_dict() if hasattr(ev, "to_dict") else dict(ev), "event_retrieve"
+    except Exception as e:
+        # e.g. proxy test key without Events API: keep the payload only as a HINT (session id);
+        # crediting still requires the server-side Session verification in _fulfill_session.
+        logger.warning(f"[webhook] Event.retrieve failed for {evt_id}: {e}")
+        return raw, "payload_hint_session_reverified"
+
+
+@api_router.post("/webhook/stripe")
+@api_router.post("/stripe/webhook")
+async def stripe_webhook(request: Request):
+    from pymongo.errors import DuplicateKeyError
+    event, verified_via = await _verify_stripe_event(request)
+    evt_id = event.get("id")
     etype = event.get("type")
     obj = (event.get("data") or {}).get("object") or {}
-    if etype in ("checkout.session.completed", "checkout.session.async_payment_succeeded"):
-        sid = obj.get("id")
-        p_status = obj.get("payment_status")
-        s_status = obj.get("status")
-        logger.info(f"[webhook] {etype} sid={sid} status={s_status} payment_status={p_status}")
-        # "complete" / "no_payment_required" acoperă și comenzile cu voucher 100% (0 RON).
-        if sid and (s_status == "complete" or p_status in ("paid", "no_payment_required")):
-            await _grant_plus_for_session(sid)
+    now = datetime.now(timezone.utc)
+    try:
+        await db.stripe_webhook_events.insert_one({
+            "event_id": evt_id, "type": etype, "object_id": obj.get("id"), "received_at": now.isoformat(),
+            "verified_via": verified_via, "status": "processing", "expires_at": now + timedelta(days=730)})
+    except DuplicateKeyError:
+        prev = await db.stripe_webhook_events.find_one({"event_id": evt_id})
+        if prev and prev.get("status") == "processed":
+            logger.info(f"[webhook] duplicate event {evt_id} ignored")
+            return {"status": "ok", "duplicate": True}
+    try:
+        if etype in ("checkout.session.completed", "checkout.session.async_payment_succeeded"):
+            sid = obj.get("id")
+            logger.info(f"[webhook] {etype} sid={sid} via={verified_via}")
+            if sid:
+                await _fulfill_session(sid, event_id=evt_id if verified_via != "payload_hint_session_reverified" else None,
+                                       verified_via=f"webhook:{verified_via}")
+        elif etype in ("charge.refunded", "charge.dispute.created", "charge.dispute.closed") and verified_via != "payload_hint_session_reverified":
+            pi = obj.get("payment_intent")
+            field = "stripe_refund" if etype == "charge.refunded" else "stripe_dispute"
+            info = {"event_id": evt_id, "type": etype, "status": obj.get("status"), "amount": obj.get("amount"),
+                    "amount_refunded": obj.get("amount_refunded"), "reason": obj.get("reason"), "at": now.isoformat()}
+            if pi:
+                await db.payment_transactions.update_one({"stripe_payment_intent_id": pi}, {"$push": {f"{field}_events": info}})
+    finally:
+        await db.stripe_webhook_events.update_one({"event_id": evt_id}, {"$set": {"status": "processed", "processed_at": datetime.now(timezone.utc).isoformat()}})
     return {"status": "ok"}
 
 
@@ -1385,6 +1607,8 @@ async def xmas_shop_buy(item_id: str, user: dict = Depends(get_current_user)):
     if not upd:
         raise HTTPException(status_code=400, detail=f"Ai nevoie de {cost} scrisori pentru {item['title']}.")
     now_iso = datetime.now(timezone.utc).isoformat()
+    await _audit_safe(user=upd, action="debit", asset="LETTER", delta=-cost, balance_after=int(upd.get("xmas_letters", 0)),
+                      source="xmas_shop", product=item["title"], quantity=1, purchase_id="xs_" + uuid.uuid4().hex)
     try:
         await _advent_grant(upd, item["prize"], 0, now_iso, source_label=f"Schimbul de scrisori – {item['title']}")
     except Exception as e:
@@ -1701,10 +1925,15 @@ async def shop_purchase(body: ShopPurchase, user: dict = Depends(get_current_use
     if not updated:
         raise HTTPException(status_code=400, detail="Nu ai suficient NIX pentru acest produs")
     now_iso = datetime.now(timezone.utc).isoformat()
+    purchase_id = "shp_" + uuid.uuid4().hex
+    await _audit_safe(user=updated, action="debit", asset="NIX", delta=-cost, balance_after=int(updated.get("points", 0)),
+                      source="shop", product=item["title"], quantity=1, purchase_id=purchase_id,
+                      details={"item_id": body.item_id, "kind": item["kind"]})
     granted = {"kind": item["kind"]}
     if item["kind"] == "keys":
         n = int(item.get("keys", 0))
-        await db.users.update_one({"_id": user["_id"]}, {"$inc": {"spins": n}})
+        await _inc_balance(user, "spins", n, source="shop", product=f"{n} Mystery Box key(s) from '{item['title']}'",
+                           quantity=n, purchase_id=purchase_id)
         granted["keys"] = n
     elif item["kind"] == "avatar":
         await db.users.update_one({"_id": user["_id"]}, {"$addToSet": {"event_avatars": item["avatar"]}})
@@ -1714,11 +1943,13 @@ async def shop_purchase(body: ShopPurchase, user: dict = Depends(get_current_use
         granted["frame"] = item["frame"]
     await db.shop_purchases.insert_one({
         "user_id": uid, "user_name": user_name(user), "item_id": body.item_id,
-        "title": item["title"], "cost": cost, "created_at": now_iso,
+        "title": item["title"], "cost": cost, "created_at": now_iso, "purchase_id": purchase_id,
     })
     await db.points_ledger.insert_one({
         "user_id": uid, "type": "shop", "points": -cost,
         "item_id": body.item_id, "item_title": item["title"], "created_at": now_iso,
+        "balance_before": int(updated.get("points", 0)) + cost, "balance_after": int(updated.get("points", 0)),
+        "purchase_id": purchase_id,
     })
     fresh = await find_user_by_id(uid) or user
     shop_state = await _shop_timestamps_for_user(uid)
@@ -1751,11 +1982,16 @@ async def redeem_product(body: RedeemProduct, user: dict = Depends(get_current_u
         raise HTTPException(status_code=400, detail="Nu ai suficient NIX pentru această recompensă")
     uid = uid_of(user)
     now_iso = datetime.now(timezone.utc).isoformat()
+    oid = ObjectId()
     await db.points_ledger.insert_one({
         "user_id": uid, "type": "reward", "points": -cost,
         "product_id": body.product_id, "product_title": prod["title"], "created_at": now_iso,
+        "balance_before": int(updated.get("points", 0)) + cost, "balance_after": int(updated.get("points", 0)),
+        "purchase_id": str(oid),
     })
-    oid = ObjectId()
+    await _audit_safe(user=updated, action="debit", asset="NIX", delta=-cost, balance_after=int(updated.get("points", 0)),
+                      source="reward", product=prod["title"], quantity=1, purchase_id=str(oid),
+                      details={"product_id": body.product_id, "kind": prod["kind"]})
     claim = {
         "_id": oid, "id": str(oid), "user_id": uid,
         "user_name": user_name(user), "user_email": user.get("email", ""),
@@ -1868,15 +2104,15 @@ async def redeem_code(body: RedeemCode, user: dict = Depends(get_current_user)):
         granted["plus"] = True
     elif vtype == "points":
         pts = int(v.get("points", 0))
-        await db.users.update_one({"_id": user["_id"]}, {"$inc": {"points": pts}})
+        after = await _inc_balance(user, "points", pts, source="voucher", product=f"Voucher {code}", quantity=pts, purchase_id=code)
         await db.points_ledger.insert_one({
             "user_id": uid, "type": "voucher", "points": pts,
-            "code": code, "created_at": now_iso,
+            "code": code, "created_at": now_iso, "balance_before": (after or 0) - pts, "balance_after": after,
         })
         granted["points"] = pts
     elif vtype == "keys":
         n = int(v.get("keys", 0))
-        await db.users.update_one({"_id": user["_id"]}, {"$inc": {"spins": n}})
+        await _inc_balance(user, "spins", n, source="voucher", product=f"Voucher {code}", quantity=n, purchase_id=code)
         granted["keys"] = n
     await db.voucher_redemptions.insert_one({
         "code": code, "user_id": uid, "user_name": user_name(user),
@@ -1923,13 +2159,14 @@ async def submit_feedback(data: FeedbackSubmit, user: dict = Depends(get_current
     )
     if res.upserted_id is None:
         raise HTTPException(status_code=400, detail="Ai completat deja acest formular. Mulțumim!")
-    await db.users.update_one(
-        {"_id": user["_id"]},
-        {"$inc": {"points": FEEDBACK_REWARD_POINTS, "spins": FEEDBACK_REWARD_KEYS}},
-    )
+    after = await _inc_balance(user, "points", FEEDBACK_REWARD_POINTS, source="feedback", product="Feedback reward",
+                               quantity=FEEDBACK_REWARD_POINTS)
+    if FEEDBACK_REWARD_KEYS:
+        await _inc_balance(user, "spins", FEEDBACK_REWARD_KEYS, source="feedback", product="Feedback reward (keys)",
+                           quantity=FEEDBACK_REWARD_KEYS)
     await db.points_ledger.insert_one({
         "user_id": uid, "type": "feedback", "points": FEEDBACK_REWARD_POINTS,
-        "created_at": now_iso,
+        "created_at": now_iso, "balance_before": (after or 0) - FEEDBACK_REWARD_POINTS, "balance_after": after,
     })
     fresh = await find_user_by_id(uid) or user
     return {
@@ -2058,16 +2295,22 @@ async def do_spin(user: dict = Depends(get_current_user)):
     key = _pick_spin_prize(weights)
     seg_index = _segment_index_for(key)
     result = {"key": key, "label": SPIN_SEGMENTS[seg_index]["label"], "type": "retry"}
+    spin_id = "spn_" + uuid.uuid4().hex
+    await _audit_safe(user=updated, action="key_use", asset="KEY", delta=-1, balance_after=int(updated.get("spins", 0)),
+                      source="spin", product=f"Mystery Box opened -> reward: {SPIN_SEGMENTS[seg_index]['label']}",
+                      quantity=1, purchase_id=spin_id, details={"reward_key": key, "reward_label": SPIN_SEGMENTS[seg_index]["label"]})
 
     if key in _SPIN_POINTS:
         pts = _SPIN_POINTS[key]
-        await db.users.update_one({"_id": user["_id"]}, {"$inc": {"points": pts}})
+        after = await _inc_balance(user, "points", pts, source="spin", product="Mystery Box reward (NIX)",
+                                   quantity=pts, purchase_id=spin_id)
         await db.points_ledger.insert_one({
             "user_id": uid, "type": "spin", "points": pts, "created_at": now_iso,
+            "balance_before": (after or 0) - pts, "balance_after": after, "purchase_id": spin_id,
         })
         result.update({"type": "points", "points": pts})
     elif key == "key":
-        await db.users.update_one({"_id": user["_id"]}, {"$inc": {"spins": 1}})
+        await _inc_balance(user, "spins", 1, source="spin", product="Mystery Box reward (1 key)", purchase_id=spin_id)
         result.update({"type": "key", "keys": 1})
     elif key == "letter":
         await db.users.update_one({"_id": user["_id"]}, {"$inc": {"xmas_letters": 1}})
@@ -2138,14 +2381,17 @@ async def admin_grant_spins(uid: str, data: GrantSpins, admin: dict = Depends(re
     target = await find_user_by_id(uid)
     if not target:
         raise HTTPException(status_code=404, detail="Utilizator inexistent")
-    await db.users.update_one({"_id": target["_id"]}, {"$inc": {"spins": int(data.count)}})
-    fresh = await db.users.find_one({"_id": target["_id"]})
-    return {"ok": True, "spins": int(fresh.get("spins", 0))}
+    after = await _inc_balance(target, "spins", int(data.count), source="admin_grant",
+                               product=f"Keys granted by admin {admin.get('email', '')}", quantity=int(data.count))
+    return {"ok": True, "spins": int(after or 0)}
 
 
 @api_router.post("/admin/spins/grant-all")
 async def admin_grant_spins_all(data: GrantSpins, admin: dict = Depends(require_admin)):
     res = await db.users.update_many({}, {"$inc": {"spins": int(data.count)}})
+    await _audit_safe(user=admin, action="key_credit", asset="KEY", delta=int(data.count), balance_after=None,
+                      source="admin_grant_all", product=f"{int(data.count)} key(s) granted to ALL users ({res.modified_count})",
+                      quantity=int(data.count), details={"users_updated": res.modified_count})
     return {"ok": True, "updated": res.modified_count}
 
 
@@ -5163,10 +5409,10 @@ class ClaimRewardInput(BaseModel):
 
 
 async def _hw_award_points(user: dict, pts: int, note: str):
-    await db.users.update_one({"_id": user["_id"]}, {"$inc": {"points": pts}})
+    after = await _inc_balance(user, "points", pts, source="halloween", product=note, quantity=pts)
     await db.points_ledger.insert_one({
         "user_id": uid_of(user), "type": "halloween", "points": pts, "note": note,
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": datetime.now(timezone.utc).isoformat(), "balance_before": (after or 0) - pts, "balance_after": after,
     })
 
 
@@ -5209,7 +5455,7 @@ async def halloween_reward_claim(data: ClaimRewardInput, user: dict = Depends(ge
     elif reward["reward"] == "avatar":
         await db.users.update_one({"_id": user["_id"]}, {"$addToSet": {"event_avatars": HALLOWEEN_REWARD_AVATAR}})
     elif reward["reward"] == "key":
-        await db.users.update_one({"_id": user["_id"]}, {"$inc": {"spins": 1}})
+        await _inc_balance(user, "spins", 1, source="halloween", product=f"Halloween — {reward['label']}")
 
     await db.halloween.update_one({"user_id": uid}, {"$addToSet": {"rewards_claimed": rid}})
     doc = await db.halloween.find_one({"user_id": uid})
@@ -5333,8 +5579,13 @@ def _ledger_description(e: dict) -> str:
     return (t or "tranzacție").capitalize()
 
 
-async def _donation_match_query(q: Optional[str], date_from: Optional[str], date_to: Optional[str]) -> dict:
+async def _donation_match_query(q: Optional[str], date_from: Optional[str], date_to: Optional[str],
+                                pi: Optional[str] = None, ch: Optional[str] = None) -> dict:
     match: dict = {"product": "cartoonix_donation", "payment_status": "paid"}
+    if pi:
+        match["$and"] = match.get("$and", []) + [{"$or": [{"stripe_payment_intent_id": pi.strip()}, {"reconciliation.payment_intent_id": pi.strip()}]}]
+    if ch:
+        match["$and"] = match.get("$and", []) + [{"$or": [{"stripe_charge_id": ch.strip()}, {"reconciliation.charge_id": ch.strip()}]}]
     if q:
         q_clean = q.strip()
         or_clauses = [
@@ -5362,11 +5613,12 @@ async def _donation_match_query(q: Optional[str], date_from: Optional[str], date
 @api_router.get("/admin/donations")
 async def admin_list_donations(
     q: Optional[str] = None, date_from: Optional[str] = None, date_to: Optional[str] = None,
+    pi: Optional[str] = None, ch: Optional[str] = None,
     page: int = 1, per_page: int = 20, admin: dict = Depends(require_admin),
 ):
     per_page = max(1, min(per_page, 100))
     page = max(1, page)
-    match = await _donation_match_query(q, date_from, date_to)
+    match = await _donation_match_query(q, date_from, date_to, pi, ch)
     total = await db.payment_transactions.count_documents(match)
     skip = (page - 1) * per_page
     txns = await db.payment_transactions.find(match).sort([("updated_at", -1), ("_id", -1)]).skip(skip).limit(per_page).to_list(per_page)
@@ -5390,8 +5642,9 @@ async def admin_list_donations(
             "base_points": int(t.get("base_points", t.get("points", 0))),
             "bonus_percent": float(t.get("bonus_percent", 0) or 0),
             "created_at": t.get("created_at"),
-            "credited_at": t.get("updated_at"),
+            "credited_at": t.get("credited_at") or t.get("updated_at"),
             "status": t.get("payment_status"),
+            **_donation_stripe_view(t),
         })
     agg = await db.payment_transactions.aggregate([
         {"$match": match},
@@ -5415,11 +5668,12 @@ async def admin_list_donations(
 @api_router.get("/admin/donations/export")
 async def admin_export_donations(
     q: Optional[str] = None, date_from: Optional[str] = None, date_to: Optional[str] = None,
+    pi: Optional[str] = None, ch: Optional[str] = None,
     admin: dict = Depends(require_admin),
 ):
     import csv
     import io
-    match = await _donation_match_query(q, date_from, date_to)
+    match = await _donation_match_query(q, date_from, date_to, pi, ch)
     txns = await db.payment_transactions.find(match).sort("updated_at", -1).to_list(5000)
     user_ids = list({t.get("user_id") for t in txns if t.get("user_id")})
     users_map = {}
@@ -5429,16 +5683,23 @@ async def admin_export_donations(
             users_map[uid] = u
     buf = io.StringIO()
     writer = csv.writer(buf)
-    writer.writerow(["Data creditare NIX", "Data inițiere plată", "Donator", "Email", "Suma (RON)",
-                      "NIX creditat", "NIX de bază", "Bonus %", "ID tranzacție Stripe", "Stare"])
+    writer.writerow(["Data creditare NIX", "Data inițiere plată", "Data confirmare plată", "Donator", "ID utilizator", "Email",
+                      "Suma", "Moneda", "NIX creditat", "NIX de bază", "Bonus %", "Sold înainte", "Sold după",
+                      "Checkout Session ID", "Payment Intent ID", "Charge ID", "Customer ID", "Webhook Event ID",
+                      "Verificare", "Date recuperate ulterior (sursa / data)", "Stare"])
     for t in txns:
         u = users_map.get(t.get("user_id"))
+        v = _donation_stripe_view(t)
+        rec = t.get("reconciliation") or {}
         writer.writerow([
-            t.get("updated_at") or "", t.get("created_at") or "",
-            user_name(u) if u else "(cont șters)",
+            t.get("credited_at") or t.get("updated_at") or "", t.get("created_at") or "", t.get("payment_confirmed_at") or "",
+            user_name(u) if u else "(cont șters)", t.get("user_id") or "",
             (u.get("email") if u else None) or t.get("email") or "",
-            t.get("amount"), t.get("points"), t.get("base_points", t.get("points")),
-            t.get("bonus_percent", 0), t.get("session_id") or "", t.get("payment_status") or "",
+            t.get("amount"), (t.get("currency") or "").upper(), t.get("points"), t.get("base_points", t.get("points")),
+            t.get("bonus_percent", 0), t.get("balance_before", ""), t.get("balance_after", ""),
+            t.get("session_id") or "", v["payment_intent_id"] or "", v["charge_id"] or "", v["customer_id"] or "",
+            t.get("stripe_event_id") or "", t.get("verified_via") or "",
+            f"{rec.get('source')} / {rec.get('reconciled_at')}" if rec else "", t.get("payment_status") or "",
         ])
     csv_data = "\ufeff" + buf.getvalue()
     filename = f"donatii_cartoonix_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M')}.csv"
@@ -5508,6 +5769,292 @@ async def admin_export_user_nix_ledger(user_id: str, admin: dict = Depends(requi
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+_LEDGER_EN = {"donation": "Donation (NIX credit)", "shop": "Shop purchase", "reward": "Reward redeemed", "voucher": "Voucher redeemed",
+              "feedback": "Feedback reward", "spin": "Mystery Box reward", "halloween": "Halloween event", "advent": "Advent / Christmas reward"}
+
+
+def _donation_stripe_view(t: dict) -> dict:
+    rec = t.get("reconciliation") or {}
+    pi = t.get("stripe_payment_intent_id") or rec.get("payment_intent_id")
+    return {
+        "payment_intent_id": pi,
+        "charge_id": t.get("stripe_charge_id") or rec.get("charge_id"),
+        "customer_id": t.get("stripe_customer_id") or rec.get("customer_id"),
+        "event_id": t.get("stripe_event_id"),
+        "payment_confirmed_at": t.get("payment_confirmed_at"),
+        "balance_before": t.get("balance_before"),
+        "balance_after": t.get("balance_after"),
+        "verified_via": t.get("verified_via"),
+        "reconciled": bool(rec) and not t.get("stripe_payment_intent_id"),
+        "reconciliation": {k: rec.get(k) for k in ("source", "reconciled_at", "checks")} if rec else None,
+        "stripe_url": stripe_dashboard_url(pi, t.get("session_id")),
+        "username": t.get("username"),
+    }
+
+
+# ---------- Admin: NIX audit log (append-only; read-only API, no edit/delete endpoints exist) ----------
+def _audit_query(user: Optional[str], pi: Optional[str], ch: Optional[str], source: Optional[str],
+                 action: Optional[str], date_from: Optional[str], date_to: Optional[str]) -> dict:
+    m: dict = {}
+    if user:
+        u = user.strip()
+        m["$or"] = [{"user_id": u}, {"email": {"$regex": re.escape(u), "$options": "i"}},
+                    {"username": {"$regex": re.escape(u), "$options": "i"}}]
+    if pi:
+        m["stripe.payment_intent_id"] = pi.strip()
+    if ch:
+        m["stripe.charge_id"] = ch.strip()
+    if source:
+        m["source"] = source
+    if action:
+        m["action"] = action
+    if date_from or date_to:
+        rng = {}
+        if date_from:
+            rng["$gte"] = f"{date_from}T00:00:00"
+        if date_to:
+            rng["$lte"] = f"{date_to}T23:59:59.999999+99"
+        m["created_at"] = rng
+    return m
+
+
+def _audit_public(d: dict) -> dict:
+    d = {k: v for k, v in d.items() if k not in ("_id",)}
+    if isinstance(d.get("expires_at"), datetime):
+        d["expires_at"] = d["expires_at"].isoformat()
+    st = d.get("stripe") or {}
+    if st.get("payment_intent_id") or st.get("checkout_session_id"):
+        d["stripe_url"] = stripe_dashboard_url(st.get("payment_intent_id"), st.get("checkout_session_id"))
+    return d
+
+
+@api_router.get("/admin/nix-audit")
+async def admin_nix_audit(user: Optional[str] = None, pi: Optional[str] = None, ch: Optional[str] = None,
+                          source: Optional[str] = None, action: Optional[str] = None,
+                          date_from: Optional[str] = None, date_to: Optional[str] = None,
+                          page: int = 1, per_page: int = 25, admin: dict = Depends(require_admin)):
+    per_page = max(1, min(per_page, 100))
+    page = max(1, page)
+    m = _audit_query(user, pi, ch, source, action, date_from, date_to)
+    total = await db.nix_audit_log.count_documents(m)
+    docs = await db.nix_audit_log.find(m).sort("seq", -1).skip((page - 1) * per_page).limit(per_page).to_list(per_page)
+    return {"records": [_audit_public(d) for d in docs], "total": total, "page": page,
+            "pages": max(1, (total + per_page - 1) // per_page), "retention_days": int(os.environ.get("AUDIT_RETENTION_DAYS", "730"))}
+
+
+@api_router.get("/admin/nix-audit/verify")
+async def admin_nix_audit_verify(admin: dict = Depends(require_admin)):
+    return await verify_integrity(db)
+
+
+@api_router.get("/admin/nix-audit/export")
+async def admin_nix_audit_export(format: str = "csv", user: Optional[str] = None, pi: Optional[str] = None,
+                                 ch: Optional[str] = None, source: Optional[str] = None, action: Optional[str] = None,
+                                 date_from: Optional[str] = None, date_to: Optional[str] = None,
+                                 admin: dict = Depends(require_admin)):
+    import csv
+    import io
+    m = _audit_query(user, pi, ch, source, action, date_from, date_to)
+    docs = [_audit_public(d) for d in await db.nix_audit_log.find(m).sort("seq", 1).to_list(20000)]
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M")
+    if format == "pdf":
+        from evidence_pdf import build_audit_pdf
+        from starlette.concurrency import run_in_threadpool
+        gen = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+        pdf = await run_in_threadpool(build_audit_pdf, docs, {"user": user, "payment_intent": pi, "charge": ch, "source": source,
+                                                               "action": action, "from": date_from, "to": date_to}, gen)
+        return Response(content=pdf, media_type="application/pdf",
+                        headers={"Content-Disposition": f'attachment; filename="nix_audit_{stamp}.pdf"'})
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["seq", "operation_id", "created_at_utc", "user_id", "username", "email", "action", "asset", "amount",
+                "balance_before", "balance_after", "source", "product", "quantity", "purchase_id", "status",
+                "stripe_payment_intent_id", "stripe_charge_id", "stripe_checkout_session_id", "stripe_customer_id",
+                "stripe_event_id", "ip", "ip_source", "ip_country", "cf_ray", "user_agent", "session_audit_id",
+                "actor", "details_json", "record_hash"])
+    for d in docs:
+        st, rq = d.get("stripe") or {}, d.get("request") or {}
+        w.writerow([d.get("seq"), d.get("op_id"), d.get("created_at"), d.get("user_id"), d.get("username"), d.get("email"),
+                    d.get("action"), d.get("asset"), d.get("amount"), d.get("balance_before"), d.get("balance_after"),
+                    d.get("source"), d.get("product"), d.get("quantity"), d.get("purchase_id"), d.get("status"),
+                    st.get("payment_intent_id"), st.get("charge_id"), st.get("checkout_session_id"), st.get("customer_id"),
+                    st.get("event_id"), rq.get("ip"), rq.get("ip_source"), rq.get("ip_country"), rq.get("cf_ray"),
+                    rq.get("user_agent"), rq.get("session_audit_id"), d.get("actor"),
+                    json.dumps(d.get("details") or {}, ensure_ascii=False, default=str), d.get("hash")])
+    return Response(content=("\ufeff" + buf.getvalue()).encode("utf-8"), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="nix_audit_{stamp}.csv"'})
+
+
+@api_router.get("/admin/donations/{session_id}/dispute-evidence")
+async def admin_dispute_evidence(session_id: str, request: Request, admin: dict = Depends(require_admin)):
+    from evidence_pdf import build_dispute_pdf
+    from starlette.concurrency import run_in_threadpool
+    t = await db.payment_transactions.find_one({"session_id": session_id, "product": "cartoonix_donation"})
+    if not t:
+        raise HTTPException(status_code=404, detail="Donație inexistentă")
+    u = await find_user_by_id(t.get("user_id")) if t.get("user_id") else None
+    v = _donation_stripe_view(t)
+    credit = await db.nix_audit_log.find_one({"source": "donation", "purchase_id": session_id}, {"_id": 0})
+    credited_at = (credit or {}).get("created_at") or t.get("credited_at") or t.get("updated_at")
+    uid = t.get("user_id")
+    since = credited_at or t.get("created_at") or ""
+    after_ops = await db.nix_audit_log.find({"user_id": uid, "created_at": {"$gt": since}}, {"_id": 0}).sort("seq", 1).to_list(500)
+    timeline = []
+    for r in after_ops:
+        rq = r.get("request") or {}
+        timeline.append({"created_at": r.get("created_at"), "op_id": r.get("op_id"), "action": f"{r.get('action')} {r.get('asset')}",
+                         "amount": r.get("amount"), "balance_before": r.get("balance_before"), "balance_after": r.get("balance_after"),
+                         "product": r.get("product"), "ip": rq.get("ip"), "ip_source": rq.get("ip_source"),
+                         "session_audit_id": rq.get("session_audit_id")})
+    # Legacy ledger entries (before the audit log existed) are included, clearly marked.
+    audited_cutoff = (await db.nix_audit_log.find_one({}, sort=[("seq", 1)]) or {}).get("created_at")
+    legacy = await db.points_ledger.find({"user_id": uid, "balance_after": {"$exists": False},
+                                          "created_at": {"$gt": since, **({"$lt": audited_cutoff} if audited_cutoff else {})}}).sort("created_at", 1).to_list(500)
+    for e in legacy:
+        if e.get("session_id") == session_id:
+            continue
+        timeline.append({"created_at": e.get("created_at"), "op_id": f"legacy:{e.get('_id')}", "action": f"{e.get('type')} (legacy record)",
+                         "amount": e.get("points"), "balance_before": e.get("balance_before", "—"), "balance_after": e.get("balance_after", "—"),
+                         "product": _LEDGER_EN.get(e.get("type"), e.get("type")) + (f": {e.get('item_title') or e.get('product_title') or e.get('note') or ''}" if (e.get('item_title') or e.get('product_title') or e.get('note')) else "")})
+    timeline.sort(key=lambda r: r.get("created_at") or "")
+    debits = [r for r in timeline if isinstance(r.get("amount"), (int, float)) and r["amount"] < 0 or "key_use" in str(r.get("action"))]
+    first_use = debits[0]["created_at"] if debits else None
+
+    def _secs(a, b):
+        try:
+            return (datetime.fromisoformat(str(b).replace("Z", "+00:00")) - datetime.fromisoformat(str(a).replace("Z", "+00:00"))).total_seconds()
+        except Exception:
+            return None
+    benefits = []
+    for c in await db.reward_claims.find({"user_id": uid, "created_at": {"$gt": since}}).sort("created_at", 1).to_list(300):
+        benefits.append({"at": c.get("created_at"), "title": c.get("product_title"), "ref": c.get("id")})
+    for sp in await db.shop_purchases.find({"user_id": uid, "created_at": {"$gt": since}}).sort("created_at", 1).to_list(300):
+        benefits.append({"at": sp.get("created_at"), "title": f"Shop: {sp.get('title')} ({sp.get('cost')} NIX)", "ref": sp.get("purchase_id") or ""})
+    for r in after_ops:
+        if r.get("action") == "key_use":
+            benefits.append({"at": r.get("created_at"), "title": r.get("product"), "ref": r.get("op_id")})
+    benefits.sort(key=lambda b: b.get("at") or "")
+    auth = await db.auth_audit_log.find({"user_id": uid}, {"_id": 0}).sort("at", -1).to_list(30)
+    prev_payments = await db.payment_transactions.count_documents({"user_id": uid, "payment_status": "paid", "session_id": {"$ne": session_id}})
+    integ = "—"
+    if credit:
+        from nix_audit import record_hash
+        full = await db.nix_audit_log.find_one({"op_id": credit["op_id"]})
+        integ = "Verified (SHA-256 hash matches, seq #%s)" % full.get("seq") if full and record_hash(full) == full.get("hash") else "Hash mismatch"
+    card = t.get("stripe_card") or {}
+    rec = t.get("reconciliation")
+    data = {
+        "merchant": SELLER_INFO,
+        "platform_url": (request.headers.get("origin") or str(request.base_url)).rstrip("/"),
+        "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+        "txn": {"payment_intent_id": v["payment_intent_id"], "charge_id": v["charge_id"], "session_id": session_id,
+                "customer_id": v["customer_id"], "event_id": v["event_id"], "amount": f"{float(t.get('amount') or 0):.2f}",
+                "currency": (t.get("currency") or "").upper(), "payment_status": t.get("payment_status"),
+                "card": f"{(card.get('brand') or '').upper()} •••• {card.get('last4')} ({card.get('country') or '—'})" if card.get("last4") else "—",
+                "created_at": t.get("created_at"), "payment_confirmed_at": t.get("payment_confirmed_at"),
+                "verified_via": t.get("verified_via") or ("historical record (before audit system)" if not rec else "reconciled via Stripe API"),
+                "livemode": t.get("stripe_livemode") if t.get("stripe_livemode") is not None else stripe_mode() == "live",
+                "invoice_number": t.get("invoice_number"), "dashboard_url": v["stripe_url"]},
+        "reconciliation": rec,
+        "account": {"id": uid, "username": user_name(u) if u else t.get("username"), "email": (u or {}).get("email") or t.get("email"),
+                    "email_verified": (u or {}).get("email_verified"), "created_at": (u or {}).get("created_at"),
+                    "last_login": (u or {}).get("last_login"), "last_active": (u or {}).get("last_active"),
+                    "previous_payments": prev_payments, "current_balance": int((u or {}).get("points", 0) or 0)},
+        "delivery": {"nix": t.get("points"), "balance_before": (credit or {}).get("balance_before", t.get("balance_before", "not recorded (historical)")),
+                     "balance_after": (credit or {}).get("balance_after", t.get("balance_after", "not recorded (historical)")),
+                     "credited_at": credited_at, "delay_seconds": _secs(t.get("payment_confirmed_at"), credited_at) if t.get("payment_confirmed_at") else None,
+                     "op_id": (credit or {}).get("op_id")},
+        "timeline": timeline, "benefits": benefits, "auth": auth, "integrity": integ,
+        "first_use_at": first_use, "first_use_seconds": _secs(credited_at, first_use) if first_use and credited_at else None,
+    }
+    pdf = await run_in_threadpool(build_dispute_pdf, data)
+    await db.admin_audit_log.insert_one({"id": str(uuid.uuid4()), "admin_id": uid_of(admin), "admin_email": admin.get("email"),
+                                         "action": "generate_dispute_evidence", "session_id": session_id,
+                                         "at": datetime.now(timezone.utc).isoformat()})
+    name = re.sub(r"[^A-Za-z0-9_-]+", "_", v["payment_intent_id"] or session_id)
+    return Response(content=pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="dispute_evidence_{name}.pdf"'})
+
+
+class ReconcileInput(BaseModel):
+    dry_run: bool = True
+
+
+@api_router.post("/admin/stripe/reconcile")
+async def admin_stripe_reconcile(data: ReconcileInput, admin: dict = Depends(require_admin)):
+    """Recover pi_/ch_/cus_ for historical paid transactions. Only unambiguous matches are stored, in a
+    SEPARATE `reconciliation` sub-document (original fields, balances and amounts are never modified).
+    A backup of the affected collections is made before any write."""
+    from starlette.concurrency import run_in_threadpool
+    cands = await db.payment_transactions.find({
+        "payment_status": "paid", "product": {"$in": list(INVOICE_PRODUCTS.keys())},
+        "stripe_payment_intent_id": {"$in": [None, ""]}, "reconciliation": {"$exists": False},
+    }).to_list(5000)
+    backup = None
+    if not data.dry_run and cands:
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+        backup = {}
+        for coll in ("payment_transactions", "points_ledger"):
+            name = f"backup_{stamp}_{coll}"
+            await db[coll].aggregate([{"$match": {}}, {"$out": name}]).to_list(None)
+            backup[coll] = name
+        await db.db_backups.insert_one({"id": str(uuid.uuid4()), "created_at": datetime.now(timezone.utc).isoformat(),
+                                        "reason": "before stripe reconciliation", "collections": backup, "by": admin.get("email")})
+    _stripe_configure()
+    matched, ambiguous, errors = [], [], []
+    for t in cands:
+        sid = t.get("session_id") or ""
+        if not sid.startswith("cs_"):
+            ambiguous.append({"session_id": sid, "reason": "no Checkout Session id"})
+            continue
+        try:
+            try:
+                sess = await run_in_threadpool(stripe.checkout.Session.retrieve, sid, expand=["payment_intent"])
+            except Exception:
+                sess = await run_in_threadpool(stripe.checkout.Session.retrieve, sid)
+        except Exception as e:
+            errors.append({"session_id": sid, "error": str(e)[:200]})
+            continue
+        checks, problems = [], []
+        if _sobj_get(sess, "id") == sid:
+            checks.append("session id match")
+        md = _sobj_get(sess, "metadata") or {}
+        if _sobj_get(md, "user_id"):
+            (checks if _sobj_get(md, "user_id") == t.get("user_id") else problems).append("metadata.user_id")
+        else:
+            em = (_sobj_get(_sobj_get(sess, "customer_details"), "email") or _sobj_get(sess, "customer_email") or "").lower()
+            (checks if em and em == (t.get("email") or "").lower() else problems).append("customer e-mail")
+        if t.get("product") == "cartoonix_donation":
+            (checks if _sobj_get(sess, "amount_total") == int(round(float(t.get("amount") or 0) * 100)) else problems).append("amount")
+        (checks if (_sobj_get(sess, "currency") or "").lower() == (t.get("currency") or "").lower() else problems).append("currency")
+        (checks if _sobj_get(sess, "payment_status") in ("paid", "no_payment_required") else problems).append("payment status paid")
+        pi = _sobj_get(sess, "payment_intent")
+        pi_id = _sobj_id(pi)
+        charge_id = None
+        if pi_id:
+            try:
+                pi_obj = pi if not isinstance(pi, str) else await run_in_threadpool(stripe.PaymentIntent.retrieve, pi_id)
+                charge_id = _sobj_id(_sobj_get(pi_obj, "latest_charge"))
+                (checks if _sobj_get(pi_obj, "amount_received") == _sobj_get(sess, "amount_total") else problems).append("payment intent amount")
+            except Exception as e:
+                problems.append(f"payment intent lookup ({str(e)[:60]})")
+        else:
+            problems.append("no payment intent")
+        if problems:
+            ambiguous.append({"session_id": sid, "reason": "failed checks: " + ", ".join(problems)})
+            continue
+        rec = {"payment_intent_id": pi_id, "charge_id": charge_id, "customer_id": _sobj_id(_sobj_get(sess, "customer")),
+               "source": "Stripe API: checkout.sessions.retrieve + payment_intents.retrieve (by stored Checkout Session id)",
+               "checks": checks, "reconciled_at": datetime.now(timezone.utc).isoformat(), "reconciled_by": admin.get("email")}
+        matched.append({"session_id": sid, **{k: rec[k] for k in ("payment_intent_id", "charge_id", "customer_id")}})
+        if not data.dry_run:
+            await db.payment_transactions.update_one({"_id": t["_id"], "reconciliation": {"$exists": False}},
+                                                     {"$set": {"reconciliation": rec}})
+            await db.stripe_reconciliation_log.insert_one({"id": str(uuid.uuid4()), "session_id": sid, **rec})
+    return {"dry_run": data.dry_run, "candidates": len(cands), "matched": matched, "ambiguous": ambiguous,
+            "errors": errors, "backup": backup}
 
 
 # ---------- Advent calendar (days 7..24 December, Romania time) ----------
@@ -5626,11 +6173,14 @@ async def _advent_claim(user: dict, now_iso: str, **fields):
 async def _advent_grant(user: dict, p: dict, day: int, now_iso: str, source_label: str = "") -> dict:
     t, n, uid = p["type"], int(p.get("n", 1)), uid_of(user)
     if t == "nix":
-        await db.users.update_one({"_id": user["_id"]}, {"$inc": {"points": n}})
+        label = source_label or f"Calendar Advent – {day} decembrie"
+        after = await _inc_balance(user, "points", n, source="xmas_shop" if source_label else "advent", product=label, quantity=n)
         await db.points_ledger.insert_one({"user_id": uid, "type": "advent", "points": n,
-                                           "item_title": source_label or f"Calendar Advent – {day} decembrie", "created_at": now_iso})
+                                           "item_title": label, "created_at": now_iso,
+                                           "balance_before": (after or 0) - n, "balance_after": after})
     elif t == "keys":
-        await db.users.update_one({"_id": user["_id"]}, {"$inc": {"spins": n}})
+        await _inc_balance(user, "spins", n, source="xmas_shop" if source_label else "advent",
+                           product=source_label or f"Calendar Advent – {day} decembrie", quantity=n)
     elif t == "letters":
         await db.users.update_one({"_id": user["_id"]}, {"$inc": {"xmas_letters": n}})
     elif t == "avatar":
@@ -6435,6 +6985,7 @@ async def admin_cinema_clear(hall: int, admin: dict = Depends(require_admin)):
 
 app.include_router(api_router)
 app.include_router(create_oidc_router(db, find_user_by_id, uid_of, user_name, resolve_oidc_app_user))
+app.add_middleware(AuditContextMiddleware)
 
 app.add_middleware(
     CORSMiddleware,
@@ -6532,6 +7083,10 @@ SAMPLE_VIDEOS = [
 
 @app.on_event("startup")
 async def startup():
+    try:
+        await ensure_audit_indexes(db)
+    except Exception as e:
+        logger.error(f"Audit index creation failed: {e}")
     try:
         await _renumber_invoices_once()
     except Exception as e:

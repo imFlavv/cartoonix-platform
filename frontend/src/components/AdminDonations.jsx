@@ -1,7 +1,8 @@
 import { useEffect, useState, useCallback } from "react";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
-import { HandCoins, Download, Search, X, History, Coins, Receipt, Heart } from "lucide-react";
+import { HandCoins, Download, Search, X, History, Coins, Receipt, Heart, ExternalLink, FileWarning, RefreshCcw } from "lucide-react";
+import { AdminNixAudit, downloadFile } from "@/components/AdminNixAudit";
 import { NixCoin } from "@/components/NixCoin";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
@@ -112,6 +113,11 @@ export const AdminDonations = () => {
   const [q, setQ] = useState("");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
+  const [pi, setPi] = useState("");
+  const [ch, setCh] = useState("");
+  const [evidenceBusy, setEvidenceBusy] = useState(null);
+  const [recon, setRecon] = useState(null);
+  const [reconBusy, setReconBusy] = useState(false);
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
   const [loading, setLoading] = useState(true);
@@ -126,6 +132,8 @@ export const AdminDonations = () => {
       if (q.trim()) params.q = q.trim();
       if (dateFrom) params.date_from = dateFrom;
       if (dateTo) params.date_to = dateTo;
+      if (pi.trim()) params.pi = pi.trim();
+      if (ch.trim()) params.ch = ch.trim();
       const { data } = await api.get("/admin/donations", { params });
       setDonations(data.donations || []);
       setTotals(data.totals || { total_ron: 0, total_nix: 0, count: 0 });
@@ -137,11 +145,32 @@ export const AdminDonations = () => {
       setLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, dateFrom, dateTo]);
+  }, [q, dateFrom, dateTo, pi, ch]);
 
-  useEffect(() => { load(1); }, [q, dateFrom, dateTo]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { load(1); }, [q, dateFrom, dateTo, pi, ch]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const clearFilters = () => { setQ(""); setDateFrom(""); setDateTo(""); };
+  const clearFilters = () => { setQ(""); setDateFrom(""); setDateTo(""); setPi(""); setCh(""); };
+
+  const generateEvidence = async (d) => {
+    setEvidenceBusy(d.session_id);
+    const ok = await downloadFile(`/admin/donations/${encodeURIComponent(d.session_id)}/dispute-evidence`, `dispute_evidence_${d.payment_intent_id || d.session_id}.pdf`);
+    if (ok) toast.success("Documentul de dispută a fost generat");
+    setEvidenceBusy(null);
+  };
+
+  const runReconcile = async (dryRun) => {
+    if (!dryRun && !window.confirm("Se face backup, apoi se salvează ID-urile Stripe verificate (separat, fără a modifica datele originale). Continui?")) return;
+    setReconBusy(true);
+    try {
+      const { data } = await api.post("/admin/stripe/reconcile", { dry_run: dryRun });
+      setRecon(data);
+      if (!dryRun) { toast.success(`Reconciliere aplicată: ${data.matched.length} tranzacții`); load(1); }
+    } catch (e) {
+      toast.error(e.response?.data?.detail || "Reconcilierea a eșuat");
+    } finally {
+      setReconBusy(false);
+    }
+  };
 
   const exportCsv = async () => {
     setExporting(true);
@@ -149,6 +178,8 @@ export const AdminDonations = () => {
     if (q.trim()) params.set("q", q.trim());
     if (dateFrom) params.set("date_from", dateFrom);
     if (dateTo) params.set("date_to", dateTo);
+    if (pi.trim()) params.set("pi", pi.trim());
+    if (ch.trim()) params.set("ch", ch.trim());
     await downloadBlob(`/admin/donations/export?${params.toString()}`, `donatii_cartoonix.csv`);
     setExporting(false);
   };
@@ -195,8 +226,18 @@ export const AdminDonations = () => {
             <input data-testid="donations-date-to" type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className={input} />
           </div>
         </div>
+        <div className="grid sm:grid-cols-2 gap-3 mt-3">
+          <div>
+            <label className="text-xs text-white/50 mb-1 block">Stripe Payment Intent ID</label>
+            <input data-testid="donations-filter-pi" value={pi} onChange={(e) => setPi(e.target.value)} className={`${input} font-mono`} placeholder="pi_..." />
+          </div>
+          <div>
+            <label className="text-xs text-white/50 mb-1 block">Stripe Charge ID</label>
+            <input data-testid="donations-filter-ch" value={ch} onChange={(e) => setCh(e.target.value)} className={`${input} font-mono`} placeholder="ch_..." />
+          </div>
+        </div>
         <div className="flex items-center gap-3 mt-4">
-          {(q || dateFrom || dateTo) && (
+          {(q || dateFrom || dateTo || pi || ch) && (
             <button data-testid="donations-clear-filters" onClick={clearFilters} className="inline-flex items-center gap-1.5 text-xs text-white/50 hover:text-white">
               <X className="h-3.5 w-3.5" /> Șterge filtrele
             </button>
@@ -227,7 +268,7 @@ export const AdminDonations = () => {
                   <th className="py-2 pr-3">Donator</th>
                   <th className="py-2 pr-3">Sumă</th>
                   <th className="py-2 pr-3">NIX creditat</th>
-                  <th className="py-2 pr-3">ID tranzacție</th>
+                  <th className="py-2 pr-3">Stripe</th>
                   <th className="py-2 pr-3"></th>
                 </tr>
               </thead>
@@ -244,8 +285,27 @@ export const AdminDonations = () => {
                       <span className="flex items-center gap-1 font-bold text-[#c084fc]"><NixCoin className="h-4 w-4" /> +{d.points}</span>
                       {d.bonus_percent > 0 && <span className="text-[11px] text-white/30">(bază {d.base_points} + {d.bonus_percent}% bonus)</span>}
                     </td>
-                    <td className="py-2.5 pr-3 font-mono text-xs text-white/40 max-w-[160px] truncate" title={d.session_id}>{d.session_id}</td>
-                    <td className="py-2.5 pr-3">
+                    <td className="py-2.5 pr-3 font-mono text-[11px] text-white/50 max-w-[220px]">
+                      <p className="truncate" title={d.payment_intent_id || ""}>{d.payment_intent_id || <span className="text-white/25">pi: lipsă</span>}</p>
+                      <p className="truncate" title={d.charge_id || ""}>{d.charge_id || <span className="text-white/25">ch: lipsă</span>}</p>
+                      <p className="truncate text-white/30" title={d.session_id}>{d.session_id}</p>
+                      {d.reconciled && <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-[#ffcc00]/15 text-[#ffcc00] text-[10px] font-sans font-bold" title={`${d.reconciliation?.source} · ${d.reconciliation?.reconciled_at}`}>recuperat ulterior</span>}
+                      {d.balance_after != null && <p className="text-white/30 font-sans">sold {d.balance_before} → {d.balance_after}</p>}
+                    </td>
+                    <td className="py-2.5 pr-3 space-y-1.5">
+                      <button
+                        data-testid={`donation-evidence-${d.session_id}`}
+                        onClick={() => generateEvidence(d)}
+                        disabled={evidenceBusy === d.session_id}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#ec1c24]/15 text-[#ff6b70] hover:bg-[#ec1c24]/25 text-xs font-bold transition-colors whitespace-nowrap disabled:opacity-50"
+                      >
+                        <FileWarning className="h-3.5 w-3.5" /> {evidenceBusy === d.session_id ? "Se generează..." : "Generate Dispute Evidence"}
+                      </button>
+                      {d.stripe_url && (
+                        <a href={d.stripe_url} target="_blank" rel="noreferrer" data-testid={`donation-stripe-link-${d.session_id}`} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#635bff]/15 text-[#a78bfa] hover:bg-[#635bff]/25 text-xs font-bold whitespace-nowrap w-fit">
+                          <ExternalLink className="h-3.5 w-3.5" /> Stripe Dashboard
+                        </a>
+                      )}
                       {d.user_id && (
                         <button
                           data-testid={`donation-detail-${d.session_id}`}
@@ -270,6 +330,29 @@ export const AdminDonations = () => {
           </div>
         )}
       </div>
+
+      {/* Historical reconciliation */}
+      <div className="bg-[#141414] border border-white/10 rounded-2xl p-5" data-testid="stripe-reconcile">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="min-w-0 flex-1">
+            <h3 className="font-display text-lg flex items-center gap-2"><RefreshCcw className="h-5 w-5 text-[#ffcc00]" /> Recuperare date Stripe pentru tranzacțiile vechi</h3>
+            <p className="text-xs text-white/50">Caută în Stripe Payment Intent / Charge pentru plățile vechi, după ID-ul sesiunii salvat. Se salvează doar potrivirile verificate fără ambiguitate, separat de datele originale, după un backup.</p>
+          </div>
+          <button data-testid="reconcile-dry-run" onClick={() => runReconcile(true)} disabled={reconBusy} className="px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold disabled:opacity-50">{reconBusy ? "Se verifică..." : "Verifică (fără modificări)"}</button>
+          {recon?.dry_run && recon.matched.length > 0 && (
+            <button data-testid="reconcile-apply" onClick={() => runReconcile(false)} disabled={reconBusy} className="px-3 py-2 rounded-lg bg-[#ec1c24] text-white text-xs font-bold disabled:opacity-50">Aplică ({recon.matched.length})</button>
+          )}
+        </div>
+        {recon && (
+          <div className="mt-3 text-xs text-white/70 space-y-1" data-testid="reconcile-result">
+            <p>{recon.dry_run ? "Simulare" : "Aplicat"}: {recon.candidates} tranzacții fără ID-uri Stripe · {recon.matched.length} potrivite · {recon.ambiguous.length} ambigue · {recon.errors.length} erori{recon.backup ? ` · backup: ${Object.values(recon.backup).join(", ")}` : ""}</p>
+            {recon.ambiguous.slice(0, 10).map((a) => <p key={a.session_id} className="text-white/40 font-mono">{a.session_id}: {a.reason}</p>)}
+            {recon.errors.slice(0, 10).map((a) => <p key={a.session_id} className="text-[#ff6b70] font-mono">{a.session_id}: {a.error}</p>)}
+          </div>
+        )}
+      </div>
+
+      <AdminNixAudit />
 
       <UserLedgerModal userId={detailUserId} onClose={() => setDetailUserId(null)} />
     </div>
