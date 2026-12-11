@@ -5752,6 +5752,29 @@ async def admin_user_nix_ledger(user_id: str, admin: dict = Depends(require_admi
     }
 
 
+@api_router.get("/admin/terms-proof")
+async def admin_terms_proof(user: str, admin: dict = Depends(require_admin)):
+    """English PDF 'Proof of Terms and Conditions Acceptance' for one user (by ID, username or e-mail). Read-only."""
+    q = user.strip()
+    target = await find_user_by_id(q) or await db.users.find_one({"email": q.lower()}) or \
+        await db.users.find_one({"nickname": {"$regex": f"^{re.escape(q)}$", "$options": "i"}})
+    if not target:
+        raise HTTPException(status_code=404, detail="Utilizator inexistent")
+    await _ensure_pdf_lib()
+    from terms_proof import analyse, build_terms_proof_pdf
+    from starlette.concurrency import run_in_threadpool
+    a = analyse(target)
+    t_public = {"id": uid_of(target), "nickname": target.get("nickname") or target.get("name"), "email": target.get("email"),
+                "email_verified": target.get("email_verified")}
+    pdf = await run_in_threadpool(build_terms_proof_pdf, t_public, a, await _legal_entities(),
+                                  datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"))
+    await db.admin_audit_log.insert_one({"id": str(uuid.uuid4()), "admin_id": uid_of(admin), "admin_email": admin.get("email"),
+                                         "action": "generate_terms_proof", "user_id": uid_of(target), "at": datetime.now(timezone.utc).isoformat()})
+    name = re.sub(r"[^A-Za-z0-9_-]+", "_", t_public["nickname"] or t_public["id"])
+    return Response(content=pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="terms_acceptance_proof_{name}.pdf"'})
+
+
 @api_router.get("/admin/users/{user_id}/nix-ledger/export")
 async def admin_export_user_nix_ledger(user_id: str, admin: dict = Depends(require_admin)):
     import csv

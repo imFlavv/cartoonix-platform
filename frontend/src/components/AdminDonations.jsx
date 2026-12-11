@@ -152,6 +152,13 @@ const UserLedgerModal = ({ userId, onClose, onSynced }) => {
                 <RefreshCcw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} /> Sincronizează Stripe (acest utilizator)
               </button>
               <button
+                data-testid="terms-proof-btn"
+                onClick={() => downloadFile(`/admin/terms-proof?user=${encodeURIComponent(userId)}`, "terms_acceptance_proof.pdf")}
+                className="mr-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold transition-colors"
+              >
+                <FileWarning className="h-3.5 w-3.5" /> Proof of T&C Acceptance
+              </button>
+              <button
                 data-testid="export-user-ledger-btn"
                 onClick={() => downloadBlob(`/admin/users/${userId}/nix-ledger/export`, `istoric_nix_${data.user.name || userId}.csv`)}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold transition-colors"
