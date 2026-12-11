@@ -1287,8 +1287,9 @@ async def payment_status(session_id: str, request: Request):
         raise HTTPException(status_code=404, detail="Tranzacție inexistentă")
     if record.get("payment_status") != "paid":
         try:
+            from starlette.concurrency import run_in_threadpool
             _stripe_configure()
-            session = stripe.checkout.Session.retrieve(session_id)
+            session = await run_in_threadpool(stripe.checkout.Session.retrieve, session_id)
             s_status = getattr(session, "status", None)
             p_status = getattr(session, "payment_status", None)
             logger.info(f"[pay-poll] {session_id} status={s_status} payment_status={p_status}")
@@ -1440,6 +1441,10 @@ async def _verify_stripe_event(request: Request) -> tuple:
         _stripe_configure()
         ev = await run_in_threadpool(stripe.Event.retrieve, evt_id)
         return ev.to_dict() if hasattr(ev, "to_dict") else dict(ev), "event_retrieve"
+    except stripe.InvalidRequestError:
+        # Stripe says this event does not exist -> forged / foreign event: reject.
+        logger.warning(f"[webhook] unknown event {evt_id} rejected")
+        raise HTTPException(status_code=400, detail="Webhook invalid")
     except Exception as e:
         # e.g. proxy test key without Events API: keep the payload only as a HINT (session id);
         # crediting still requires the server-side Session verification in _fulfill_session.
@@ -6078,7 +6083,7 @@ async def admin_stripe_reconcile(data: ReconcileInput, admin: dict = Depends(req
             t.pop("reconciliation", None)
         results.append(await _reconcile_one(t, data.dry_run, admin))
     matched = [r for r in results if r["result"] in ("matched", "already")]
-    return {"dry_run": data.dry_run, "candidates": total, "processed": len(cands), "remaining": max(0, total - len(cands)) if data.dry_run else max(0, total - len([r for r in results if r["result"] == "matched"])),
+    return {"dry_run": data.dry_run, "candidates": total, "processed": len(cands), "remaining": max(0, total - len(cands)) if data.dry_run else max(0, total - len([r for r in results if r["result"] in ("matched", "already")])),
             "stripe_mode": stripe_mode(), "matched": matched,
             "ambiguous": [r for r in results if r["result"] == "ambiguous"],
             "errors": [r for r in results if r["result"] == "error"], "backup": "per-document snapshots in db_backup_snapshots" if not data.dry_run else None}

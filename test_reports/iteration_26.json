@@ -1,0 +1,33 @@
+{
+  "summary": "End-to-end Stripe donation test in preview (Stripe sandbox). Logged in as admin and donated 10 RON at /doneaza. Paid with card 4242 on checkout.stripe.com (page shows the 'Sandbox' badge; RON currency selected). Redirect to /payment/success showed 'Mulțumim pentru donație! Am adăugat 10 NIX'. Session cs_test_a0XrZx8CStEfIWlv4BiLe4ClzQ6Gt9ZqGqvPyJSGoMKyYDafYVp2sJuyok was fulfilled by the signed webhook (verified_via=webhook:webhook_signature) after server-side Session retrieve. The record saved pi_3UlQQ0B1TpX5DBdU1Fd74M5T, ch_3UlQQ0B1TpX5DBdU18ZKvt43, event id, card visa/4242, receipt_url, balance 10→20 and invoice CTX-2026-0001. Admin NIX went 10→20 exactly once: 1 points_ledger row and 1 audit credit row. Later status polls, a forged webhook replay and reconcile calls did not change it. Admin > Donații: the row shows real pi_/ch_ (no 'lipsă'), 'sold 10 → 20', a Stripe Dashboard link to /test/payments/pi_..., and no sync button (correct, since the ids are present). The NIX audit 'Creditare NIX (donation) +10 10→20' row opens a Detalii modal with Payment Intent, Charge, Checkout Session, Webhook Event and balance before/after. 'Generate Dispute Evidence' downloaded dispute_evidence_pi_3UlQQ0....pdf with a success toast. 'Sincronizează Stripe (acest utilizator)' answered in about 1s with the toast 'Nu există tranzacții fără ID-uri Stripe.' The per-row 'Sincronizează pi_/ch_' button was tested on a temporary TEST_ copy (paid, no ids, fake session id). It answered in about 1s with an error toast that includes Stripe's exact text ('InvalidRequestError: No such checkout.session: ...'). The copy was then deleted by _id. Backend pytest: 13/13 passed.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/admin/stripe/reconcile", "issue": "With dry_run=false and a session_id whose ids are already present, the response is result 'already' but 'remaining':1. The remaining count only subtracts 'matched' results, not 'already'. Cosmetic, but it could mislead the admin."},
+      {"endpoint": "GET /api/payments/status/{session_id}", "issue": "Calls stripe.checkout.Session.retrieve synchronously inside an async handler, which blocks the event loop while Stripe answers. _fulfill_session already uses run_in_threadpool; the poll should too."},
+      {"endpoint": "POST /api/stripe/webhook", "issue": "A forged body with an unknown evt_ id (signature fails, then Event.retrieve returns 404) is still accepted with 200 as a 'payload hint'. It writes a stripe_webhook_events row and triggers Session re-verification. No credit is possible, because fulfilment re-verifies with Stripe and is idempotent, but a Stripe 404 'No such event' could be rejected with 400 instead of falling back."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_stripe_reconcile_donation.py", "/app/test_reports/pytest/pytest_stripe_reconcile.xml"],
+  "action_items": [
+    "Optional: in admin_stripe_reconcile, count 'already' results as done when computing 'remaining'.",
+    "Optional: wrap the Session.retrieve in payment_status in run_in_threadpool.",
+    "Optional: in _verify_stripe_event, reject events that Stripe reports as non-existent (InvalidRequestError/resource_missing) instead of using the payload hint."
+  ],
+  "critical_code_review_comments": [
+    "Fulfilment is idempotent: update_one is guarded by payment_status != 'paid' and checks modified_count. Verified live: a webhook plus several polls gave exactly one credit.",
+    "Stripe Checkout uses Adaptive Pricing (USD is preselected for a US browser). session.amount_total stayed 1000 RON when RON was chosen. Paying in USD was not tested; if amount_total is ever in the presentment currency, the donation amount check in _fulfill_session would refuse to credit. Worth one test payment in USD.",
+    "server.py is 7290 lines and should be split into routers (payments, admin donations, reconcile)."
+  ],
+  "updated_files": ["/app/backend/tests/test_stripe_reconcile_donation.py", "/app/backend/tests/_helper_db.py"],
+  "success_rate": {"backend": "100% (13/13)", "frontend": "100%"},
+  "seed_data_creation": "One real sandbox donation by admin (10 RON, +10 NIX, admin balance now 20; it cannot be undone without changing audit logs). A temporary payment_transactions doc cs_test_TEST_missingids_001 and the forged webhook event evt_TEST_forged_123 were both deleted by id.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Paid sandbox session: cs_test_a0XrZx8CStEfIWlv4BiLe4ClzQ6Gt9ZqGqvPyJSGoMKyYDafYVp2sJuyok (admin, 10 RON). Run the tests with REACT_APP_BACKEND_URL and PAID_SESSION_ID=<that sid>. On Stripe checkout, the card inputs and the Pay button are inside the js.stripe.com 'elements-inner' iframe: loop over page.frames and use input[autocomplete=cc-number], cc-exp, name=cvc, uncheck 'Save my information', then click button[type=submit] in that frame. Select RON in the currency-selector frame. Advent doors were not touched. Production cs_live_ data (Rusu999) was not available and was not tested."
+}
