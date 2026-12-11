@@ -6067,7 +6067,16 @@ async def _collect_evidence(session_id: str, request: Optional[Request] = None, 
     uid = t.get("user_id")
     rec = t.get("reconciliation")
     credit = await db.nix_audit_log.find_one({"source": "donation", "purchase_id": session_id}, {"_id": 0})
-    credited_at = _iso_str((credit or {}).get("created_at") or t.get("credited_at") or t.get("updated_at"))
+    ledger_credit = await db.points_ledger.find_one({"session_id": session_id, "type": "donation"})
+    if credit:
+        credited_at, credited_src = _iso_str(credit.get("created_at")), "append-only audit log (credit record)"
+    elif ledger_credit and ledger_credit.get("created_at"):
+        credited_at, credited_src = _iso_str(ledger_credit.get("created_at")), "original NIX ledger entry (legacy system)"
+    elif t.get("credited_at"):
+        credited_at, credited_src = _iso_str(t.get("credited_at")), "original payment record (credited_at)"
+    else:
+        credited_at = _iso_str(t.get("updated_at"))
+        credited_src = "last update time of the original payment record (legacy; approximate)" if credited_at else None
     since = credited_at or _iso_str(t.get("created_at")) or ""
     try:
         since_dt = datetime.fromisoformat(str(since).replace("Z", "+00:00")).replace(tzinfo=None)
@@ -6084,7 +6093,7 @@ async def _collect_evidence(session_id: str, request: Optional[Request] = None, 
         events.append({"at": r.get("created_at"), "op_id": r.get("op_id"), "origin": "audit", "action": r.get("action"),
                        "asset": r.get("asset"), "amount": r.get("amount"), "before": r.get("balance_before"), "after": r.get("balance_after"),
                        "source": r.get("source"), "product": r.get("product"), "quantity": r.get("quantity"),
-                       "ip": rq.get("ip"), "ip_source": rq.get("ip_source"), "session": rq.get("session_audit_id"),
+                       "purchase_id": r.get("purchase_id"), "ip": rq.get("ip"), "ip_source": rq.get("ip_source"), "session": rq.get("session_audit_id"),
                        "is_topup": r.get("source") == "donation"})
     audited_cutoff = (await db.nix_audit_log.find_one({}, sort=[("seq", 1)]) or {}).get("created_at")
     for e in await db.points_ledger.find(_after({"balance_after": {"$exists": False}})).to_list(2000):
@@ -6116,11 +6125,25 @@ async def _collect_evidence(session_id: str, request: Optional[Request] = None, 
             products[key] = products.get(key, 0) + 1
     keys_used = sum(1 for ev in window if ev.get("action") == "key_use")
     keys_bought = sum(int(ev.get("amount") or 0) for ev in window if ev.get("action") == "key_credit" and ev.get("source") == "shop")
-    rewards = [{"at": ev["at"], "title": ev.get("product"), "ref": ev.get("op_id")} for ev in window if ev.get("action") == "key_use"]
-    for c in await db.reward_claims.find(_after()).to_list(300):
+    # shop: number of transactions vs. actual quantity of items (a key pack = N keys)
+    key_qty_by_purchase = {ev.get("purchase_id"): int(ev.get("amount") or 0) for ev in window
+                           if ev.get("action") == "key_credit" and ev.get("source") == "shop" and ev.get("purchase_id")}
+    spend_events = [ev for ev in window if ev.get("asset") == "NIX" and isinstance(ev.get("amount"), (int, float)) and ev["amount"] < 0]
+    shop_txns = len(spend_events)
+    items_qty = sum(key_qty_by_purchase.get(ev.get("purchase_id"), int(ev.get("quantity") or 1)) for ev in spend_events)
+    nix_60s = -sum(ev["amount"] for ev in spend_events if ev.get("since_credit_s") is not None and ev["since_credit_s"] <= 60)
+    # rewards: NIX/keys received from Mystery Box, Advent, events (audit + legacy ledger) + non-currency prizes
+    REWARD_SOURCES = ("spin", "advent", "halloween", "feedback", "xmas_shop", "voucher")
+    rewards = []
+    for ev in window:
+        if ev.get("action") in ("credit", "key_credit") and ev.get("source") in REWARD_SOURCES and not ev.get("is_topup"):
+            rewards.append({"at": ev["at"], "title": ev.get("product") or ev.get("source"), "ref": ev.get("op_id"),
+                            "nix": int(ev["amount"]) if ev.get("asset") == "NIX" and isinstance(ev.get("amount"), (int, float)) else 0,
+                            "origin": ev.get("origin")})
+    for c in await db.reward_claims.find(_after({"cost": {"$in": [0, None]}})).to_list(300):
         at = _iso_str(c.get("created_at"))
         if not next_topup_at or str(at) < str(next_topup_at):
-            rewards.append({"at": at, "title": c.get("product_title") or c.get("product_id") or "Reward", "ref": c.get("id") or str(c.get("_id"))})
+            rewards.append({"at": at, "title": c.get("product_title") or c.get("product_id") or "Reward", "ref": c.get("id") or str(c.get("_id")), "nix": 0, "origin": "claim"})
     rewards.sort(key=lambda b: str(b.get("at") or ""))
     first_use = uses[0]["at"] if uses else None
     auth = [{**{k: _iso_str(x.get(k)) for k in ("at",)}, **{k: x.get(k) for k in ("event", "ip", "ip_source", "ip_country", "user_agent", "session_audit_id")}}
@@ -6150,7 +6173,8 @@ async def _collect_evidence(session_id: str, request: Optional[Request] = None, 
             "payment_status": t.get("payment_status"), "stripe_status": stripe_live.get("charge_status") or stripe_live.get("pi_status"),
             "initiated_at": _iso_str(t.get("created_at")) or stripe_live.get("session_created_at"),
             "confirmed_at": t.get("payment_confirmed_at") or stripe_live.get("charge_created_at"),
-            "confirmed_source": "original record" if t.get("payment_confirmed_at") else ("Stripe API (live lookup)" if stripe_live.get("charge_created_at") else None),
+            "confirmed_source": ("original record (Stripe charge time saved at verification)" if t.get("payment_confirmed_at") else
+                                 "Stripe API live lookup (charge creation time)" if stripe_live.get("charge_created_at") else None),
             "card_brand": card.get("brand") or stripe_live.get("card_brand"), "card_last4": card.get("last4") or stripe_live.get("card_last4"),
             "card_country": card.get("country") or stripe_live.get("card_country"),
             "billing_name": stripe_live.get("billing_name"), "billing_email": stripe_live.get("billing_email"),
@@ -6174,17 +6198,18 @@ async def _collect_evidence(session_id: str, request: Optional[Request] = None, 
                     "last_login": _iso_str((u or {}).get("last_login")), "previous_payments": prev_payments,
                     "same_amount_payments": same_amount, "current_balance": int((u or {}).get("points", 0) or 0) if u else None},
         "delivery": {"nix": int(t.get("points") or 0), "base": t.get("base_points"), "bonus_percent": t.get("bonus_percent"),
-                     "credited_at": credited_at, "credited_at_source": "append-only audit log" if credit else ("original record (credited_at)" if t.get("credited_at") else "original record (last update time of the payment record; legacy system)"),
+                     "credited_at": credited_at, "credited_at_source": credited_src,
                      "before": (credit or {}).get("balance_before", t.get("balance_before")),
                      "after": (credit or {}).get("balance_after", t.get("balance_after")),
-                     "op_id": (credit or {}).get("op_id") or f"payment_transactions:{t.get('_id')}",
+                     "op_id": (credit or {}).get("op_id") or (f"points_ledger:{ledger_credit.get('_id')}" if ledger_credit else f"payment_transactions:{t.get('_id')} (no separate credit record)"),
                      "op_origin": "audit" if credit else "legacy",
                      "delay_s": _secs_between(t.get("payment_confirmed_at"), credited_at) if t.get("payment_confirmed_at") and credited_at else None,
                      "integrity": integ},
         "usage": {"events_total": len(events), "window": window, "all": events, "next_topup_at": next_topup_at,
                   "first_use_at": first_use, "first_use_s": _secs_between(credited_at, first_use) if first_use and credited_at else None,
                   "nix_spent_window": nix_spent, "products": products, "keys_used": keys_used, "keys_bought": keys_bought,
-                  "rewards": rewards},
+                  "shop_txns": shop_txns, "items_qty": items_qty, "nix_spent_60s": nix_60s,
+                  "rewards": rewards, "rewards_nix": sum(r.get("nix") or 0 for r in rewards)},
         "auth": auth,
     }
 
@@ -6208,8 +6233,14 @@ def _dispute_summary_text(d: dict) -> str:
         if us["nix_spent_window"]:
             txt += f", including {us['nix_spent_window']} NIX spent"
         if us["keys_used"]:
-            txt += f" and {us['keys_used']} Mystery Box key(s) used"
+            txt += f", {us['keys_used']} Mystery Box key(s) used"
+        if us.get("shop_txns"):
+            txt += f", {us['shop_txns']} purchase transaction(s) for {us['items_qty']} item(s)"
+        if us.get("rewards"):
+            txt += f", {len(us['rewards'])} reward(s) received" + (f" (+{us['rewards_nix']} NIX)" if us.get("rewards_nix") else "")
         txt += "."
+        if us.get("nix_spent_60s"):
+            txt += f" {us['nix_spent_60s']} NIX were spent within the first 60 seconds after the credit."
         if us.get("first_use_s") is not None:
             txt += f" The first usage occurred {fmt_delta(us['first_use_s'])} after the credit."
         parts.append(txt)

@@ -181,7 +181,6 @@ def build_dispute_pdf(d: dict) -> bytes:
     doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=17 * mm, bottomMargin=15 * mm,
                             title=title, author=ent.get("platform_operator") or "")
     use_txt = (f"+{fmt_delta(us['first_use_s'])}" if us.get("first_use_s") is not None else "No usage recorded")
-    prod_count = sum(us["products"].values())
     bal = f"{dl['before']} → {dl['after']}" if dl.get("before") is not None and dl.get("after") is not None else "Not available"
     el = [
         _p("Dispute Evidence – Digital Goods Delivery Report", H1),
@@ -190,7 +189,9 @@ def build_dispute_pdf(d: dict) -> bytes:
         _cards([("Amount paid", f"{t['amount']:.2f} {t['currency']}", ""), ("NIX credited", f"+{dl['nix']}", "g"),
                 ("Credited at", fmt_dt(dl.get("credited_at"))[:16] + " UTC" if dl.get("credited_at") else "Not available", ""), ("Time to first usage", use_txt, ""),
                 ("NIX spent after credit", f"-{us['nix_spent_window']}" if us["nix_spent_window"] else "0", "r" if us["nix_spent_window"] else ""),
-                ("Products purchased", str(prod_count), ""), ("Rewards obtained", str(len(us["rewards"])), ""),
+                ("NIX spent ≤60 s after credit", f"-{us['nix_spent_60s']}" if us.get("nix_spent_60s") else "0", "r" if us.get("nix_spent_60s") else ""),
+                ("Shop transactions / items", f"{us.get('shop_txns', 0)} / {us.get('items_qty', 0)}", ""),
+                ("Rewards obtained", f"{len(us['rewards'])}" + (f" · +{us['rewards_nix']} NIX" if us.get("rewards_nix") else ""), "g" if us.get("rewards_nix") else ""),
                 ("Balance before → after", bal, "")]),
         Spacer(1, 5), _p(d.get("summary") or "", BODY),
     ]
@@ -233,7 +234,7 @@ def build_dispute_pdf(d: dict) -> bytes:
                    ("Account created / last login", f"{fmt_dt(a.get('created_at')) if a.get('created_at') else NA} / {fmt_dt(a.get('last_login')) if a.get('last_login') else NA}"),
                    ("E-mail verified", _yn(a.get("email_verified"))),
                    ("NIX credited", f"+{dl['nix']}" + (f" (base {dl['base']} + {dl['bonus_percent']}% bonus)" if dl.get("bonus_percent") else "")),
-                   ("Credited at (exact)", (dl.get("credited_at") or NA) + f"  · source: {dl.get('credited_at_source')}"),
+                   ("Credited at (exact)", (dl.get("credited_at") or NA) + (f"  · source: {dl.get('credited_at_source')}" if dl.get("credited_at_source") else "")),
                    ("Delay payment → credit", fmt_delta(dl["delay_s"]) if dl.get("delay_s") is not None else NA),
                    ("Balance before → after", bal if dl.get("before") is not None else NA),
                    ("Delivery method", "Automatic server-side credit after the payment was verified with the Stripe API" if dl["op_origin"] == "audit"
@@ -254,8 +255,10 @@ def build_dispute_pdf(d: dict) -> bytes:
         el.append(_p("No account activity was recorded after the credit.", BODY))
     if us["rewards"]:
         el.append(Spacer(1, 3))
-        el.append(_grid(["Date (UTC)", "Reward obtained", "Reference"], [[fmt_dt(r.get("at")), r.get("title"), r.get("ref")] for r in us["rewards"][:15]],
-                        [28 * mm, 112 * mm, 40 * mm]))
+        el.append(_grid(["Date (UTC)", "Reward obtained", "NIX", "Reference / origin"],
+                        [[fmt_dt(r.get("at")), r.get("title"), f"+{r['nix']}" if r.get("nix") else "—",
+                          f"{r.get('ref')}\n{'append-only audit log' if r.get('origin') == 'audit' else 'legacy ledger' if r.get('origin') == 'legacy' else 'reward record'}"]
+                         for r in us["rewards"][:15]], [28 * mm, 92 * mm, 16 * mm, 44 * mm]))
     if d.get("auth"):
         el.append(_p("6. Account access records", H2))
         el.append(_p("Session IDs are one-way SHA-256 fingerprints of the access token (tokens are never stored). IPs come from Cloudflare when verified.", SMALL))
