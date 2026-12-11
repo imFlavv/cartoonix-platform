@@ -5894,6 +5894,23 @@ async def admin_nix_audit_export(format: str = "csv", user: Optional[str] = None
 
 @api_router.get("/admin/donations/{session_id}/dispute-evidence")
 async def admin_dispute_evidence(session_id: str, request: Request, admin: dict = Depends(require_admin)):
+    try:
+        return await _build_dispute_evidence(session_id, request, admin)
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.exception(f"[dispute-evidence] failed for {session_id}")
+        raise HTTPException(status_code=500, detail=f"Nu am putut genera documentul: {type(e).__name__}: {str(e)[:200]}")
+
+
+def _iso_str(v):
+    """Old records may store dates as datetime objects; normalise to ISO strings."""
+    if isinstance(v, datetime):
+        return (v if v.tzinfo else v.replace(tzinfo=timezone.utc)).isoformat()
+    return v
+
+
+async def _build_dispute_evidence(session_id: str, request: Request, admin: dict):
     from evidence_pdf import build_dispute_pdf
     from starlette.concurrency import run_in_threadpool
     t = await db.payment_transactions.find_one({"session_id": session_id, "product": "cartoonix_donation"})
@@ -5902,9 +5919,17 @@ async def admin_dispute_evidence(session_id: str, request: Request, admin: dict 
     u = await find_user_by_id(t.get("user_id")) if t.get("user_id") else None
     v = _donation_stripe_view(t)
     credit = await db.nix_audit_log.find_one({"source": "donation", "purchase_id": session_id}, {"_id": 0})
-    credited_at = (credit or {}).get("created_at") or t.get("credited_at") or t.get("updated_at")
+    credited_at = _iso_str((credit or {}).get("created_at") or t.get("credited_at") or t.get("updated_at"))
     uid = t.get("user_id")
-    since = credited_at or t.get("created_at") or ""
+    since = _iso_str(credited_at or t.get("created_at")) or ""
+    try:
+        since_dt = datetime.fromisoformat(str(since).replace("Z", "+00:00")).replace(tzinfo=None)
+    except Exception:
+        since_dt = datetime(1970, 1, 1)
+
+    def _after(extra=None):  # old records may hold string OR datetime dates
+        rng = [{"created_at": {"$gt": since}}, {"created_at": {"$gt": since_dt}}]
+        return {"user_id": uid, "$or": rng, **(extra or {})}
     after_ops = await db.nix_audit_log.find({"user_id": uid, "created_at": {"$gt": since}}, {"_id": 0}).sort("seq", 1).to_list(500)
     timeline = []
     for r in after_ops:
@@ -5915,15 +5940,15 @@ async def admin_dispute_evidence(session_id: str, request: Request, admin: dict 
                          "session_audit_id": rq.get("session_audit_id")})
     # Legacy ledger entries (before the audit log existed) are included, clearly marked.
     audited_cutoff = (await db.nix_audit_log.find_one({}, sort=[("seq", 1)]) or {}).get("created_at")
-    legacy = await db.points_ledger.find({"user_id": uid, "balance_after": {"$exists": False},
-                                          "created_at": {"$gt": since, **({"$lt": audited_cutoff} if audited_cutoff else {})}}).sort("created_at", 1).to_list(500)
+    legacy = await db.points_ledger.find(_after({"balance_after": {"$exists": False}})).to_list(1000)
     for e in legacy:
-        if e.get("session_id") == session_id:
+        e["created_at"] = _iso_str(e.get("created_at"))
+        if e.get("session_id") == session_id or (audited_cutoff and str(e.get("created_at") or "") >= str(audited_cutoff)):
             continue
-        timeline.append({"created_at": e.get("created_at"), "op_id": f"legacy:{e.get('_id')}", "action": f"{e.get('type')} (legacy record)",
+        timeline.append({"created_at": e.get("created_at"), "op_id": f"legacy:{e.get('_id')}", "action": f"{e.get('type') or 'operation'} (legacy record)",
                          "amount": e.get("points"), "balance_before": e.get("balance_before", "—"), "balance_after": e.get("balance_after", "—"),
-                         "product": _LEDGER_EN.get(e.get("type"), e.get("type")) + (f": {e.get('item_title') or e.get('product_title') or e.get('note') or ''}" if (e.get('item_title') or e.get('product_title') or e.get('note')) else "")})
-    timeline.sort(key=lambda r: r.get("created_at") or "")
+                         "product": str(_LEDGER_EN.get(e.get("type")) or e.get("type") or "NIX operation") + (f": {e.get('item_title') or e.get('product_title') or e.get('note')}" if (e.get('item_title') or e.get('product_title') or e.get('note')) else "")})
+    timeline.sort(key=lambda r: str(r.get("created_at") or ""))
     debits = [r for r in timeline if isinstance(r.get("amount"), (int, float)) and r["amount"] < 0 or "key_use" in str(r.get("action"))]
     first_use = debits[0]["created_at"] if debits else None
 
@@ -5933,14 +5958,14 @@ async def admin_dispute_evidence(session_id: str, request: Request, admin: dict 
         except Exception:
             return None
     benefits = []
-    for c in await db.reward_claims.find({"user_id": uid, "created_at": {"$gt": since}}).sort("created_at", 1).to_list(300):
-        benefits.append({"at": c.get("created_at"), "title": c.get("product_title"), "ref": c.get("id")})
-    for sp in await db.shop_purchases.find({"user_id": uid, "created_at": {"$gt": since}}).sort("created_at", 1).to_list(300):
-        benefits.append({"at": sp.get("created_at"), "title": f"Shop: {sp.get('title')} ({sp.get('cost')} NIX)", "ref": sp.get("purchase_id") or ""})
+    for c in await db.reward_claims.find(_after()).to_list(300):
+        benefits.append({"at": _iso_str(c.get("created_at")), "title": c.get("product_title") or c.get("product_id") or "Reward", "ref": c.get("id") or str(c.get("_id"))})
+    for sp in await db.shop_purchases.find(_after()).to_list(300):
+        benefits.append({"at": _iso_str(sp.get("created_at")), "title": f"Shop: {sp.get('title')} ({sp.get('cost')} NIX)", "ref": sp.get("purchase_id") or str(sp.get("_id"))})
     for r in after_ops:
         if r.get("action") == "key_use":
             benefits.append({"at": r.get("created_at"), "title": r.get("product"), "ref": r.get("op_id")})
-    benefits.sort(key=lambda b: b.get("at") or "")
+    benefits.sort(key=lambda b: str(b.get("at") or ""))
     auth = await db.auth_audit_log.find({"user_id": uid}, {"_id": 0}).sort("at", -1).to_list(30)
     prev_payments = await db.payment_transactions.count_documents({"user_id": uid, "payment_status": "paid", "session_id": {"$ne": session_id}})
     integ = "—"

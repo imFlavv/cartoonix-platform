@@ -19,8 +19,14 @@ export const downloadFile = async (url, filename) => {
     a.remove();
     window.URL.revokeObjectURL(blobUrl);
     return true;
-  } catch {
-    toast.error("Nu am putut genera fișierul");
+  } catch (e) {
+    let msg = "Nu am putut genera fișierul";
+    try {
+      const txt = await e.response?.data?.text?.();
+      const detail = txt && JSON.parse(txt).detail;
+      if (detail) msg = typeof detail === "string" ? detail : msg;
+    } catch { /* not JSON */ }
+    toast.error(msg, { duration: 10000 });
     return false;
   }
 };
