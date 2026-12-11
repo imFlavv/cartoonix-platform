@@ -5905,6 +5905,7 @@ async def admin_dispute_evidence(session_id: str, request: Request, admin: dict 
 
 
 _PDF_LIB_READY = False
+_PDF_LIB_LOCK = asyncio.Lock()
 
 
 async def _ensure_pdf_lib():
@@ -5918,8 +5919,22 @@ async def _ensure_pdf_lib():
         return
     except ImportError:
         pass
+    async with _PDF_LIB_LOCK:
+        await _install_pdf_lib()
+
+
+async def _install_pdf_lib():
+    global _PDF_LIB_READY
+    if _PDF_LIB_READY:
+        return
     import sys
     import importlib
+    try:
+        import reportlab  # noqa: F401
+        _PDF_LIB_READY = True
+        return
+    except ImportError:
+        pass
     logger.warning("[pdf] reportlab missing — installing at runtime")
     proc = await asyncio.create_subprocess_exec(sys.executable, "-m", "pip", "install", "--quiet", "reportlab>=4.0.0",
                                                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)

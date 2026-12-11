@@ -1,0 +1,21 @@
+{
+  "summary": "Short verification of reportlab fix (pin reportlab>=4.0.0 + _ensure_pdf_lib runtime self-heal). Backend: GET /api/admin/donations/<paid sid>/dispute-evidence and GET /api/admin/nix-audit/export?format=pdf both return 200 application/pdf with %PDF body; unauth export returns 401/403. UI as admin: /admin > Donații > 'Generate Dispute Evidence' downloaded dispute_evidence_pi_3UlQQ0B1TpX5DBdU1Fd74M5T.pdf with toast 'Documentul de dispută a fost generat' and no error toast; 'Export PDF (English)' (audit-export-pdf) downloaded nix_audit.pdf with no error toast. Packages were not uninstalled (installed reportlab 5.1.3); the self-heal path was not re-run by me, and production could not be reached from preview.",
+  "backend_issues": {"critical": [], "minor": [
+    {"endpoint": "_ensure_pdf_lib", "issue": "No lock: if reportlab is missing and two PDF requests arrive at once, both run pip install at the same time. Add an asyncio.Lock around the install."}
+  ]},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": [
+    {"screen": "Admin > Donații filters", "issues": ["The 'De la data' / 'Până la data' fields use the browser's own date picker (mm/dd/yyyy) instead of the shadcn calendar. This is cosmetic."]}
+  ]},
+  "test_report_links": ["/app/backend/tests/test_pdf_self_heal.py", "/app/test_reports/pytest/pytest_pdf_self_heal.xml"],
+  "action_items": ["Optional: add an asyncio.Lock in _ensure_pdf_lib", "Redeploy to production so cartoonix.ro picks up the reportlab>=4.0.0 pin and the self-heal; it cannot be verified from preview"],
+  "critical_code_review_comments": [
+    "server.py still reads STRIPE_API_KEY as a fallback (line 57). The playbook says the code should only read STRIPE_SECRET_KEY.",
+    "Runtime pip install in production depends on network and write access to site-packages. If production has neither, the 500 error now shows the pip stderr, which is fine for an admin-only endpoint."
+  ],
+  "updated_files": ["/app/backend/tests/test_pdf_self_heal.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "none",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Paid sandbox donation session cs_test_a0XrZx8CStEfIWlv4BiLe4ClzQ6Gt9ZqGqvPyJSGoMKyYDafYVp2sJuyok (pi_3UlQQ0B1TpX5DBdU1Fd74M5T). The /api/admin/donations response is {donations:[...]} and uses the field 'status', not 'payment_status'. Advent doors were not touched."
+}
