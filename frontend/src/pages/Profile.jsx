@@ -779,15 +779,15 @@ const Profile = () => {
                   </div>
                   <h3 className="text-xl font-bold mb-2">Nicio factură încă</h3>
                   <p className="text-white/50 max-w-sm">
-                    Facturile pentru achizițiile tale (de ex. <b>Cartoonix PLUS</b>) vor apărea aici, gata de vizualizat și descărcat.
+                    Facturile pentru abonamentele <b>Cartoonix PLUS</b> și pentru <b>donațiile</b> tale vor apărea aici, gata de vizualizat și descărcat.
                   </p>
                 </div>
               ) : (
                 <div className="space-y-3">
                   {invoiceData.invoices.map((inv) => (
                     <div key={inv.id} data-testid="invoice-row" className="flex items-center gap-4 p-4 rounded-2xl bg-[#141414] border border-white/10 hover:border-white/25 transition-colors">
-                      <span className="grid place-items-center h-12 w-12 rounded-xl bg-[#ffcc00]/15 text-[#ffcc00] shrink-0">
-                        <FileText className="h-6 w-6" />
+                      <span className={`grid place-items-center h-12 w-12 rounded-xl shrink-0 ${inv.type === "donation" ? "bg-[#ec1c24]/15 text-[#ff5a60]" : "bg-[#ffcc00]/15 text-[#ffcc00]"}`}>
+                        {inv.type === "donation" ? <Heart className="h-6 w-6" /> : <FileText className="h-6 w-6" />}
                       </span>
                       <div className="min-w-0 flex-1">
                         <p className="font-bold truncate">{inv.number}</p>

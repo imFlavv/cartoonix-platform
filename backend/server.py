@@ -1140,29 +1140,44 @@ SELLER_INFO = {
 }
 
 
+INVOICE_PRODUCTS = {
+    "cartoonix_plus_lifetime": {"type": "plus", "product": "Cartoonix PLUS — acces pe viață",
+                                "description": "Abonament Cartoonix PLUS (plată unică, acces pe viață)"},
+    "cartoonix_donation": {"type": "donation", "product": "Donație Cartoonix",
+                           "description": "Donație pentru susținerea platformei Cartoonix"},
+    "xmas_charity": {"type": "donation", "product": "Donație — Crăciun pentru Fiecare Familie",
+                     "description": "Donație pentru pachete cu alimente pentru familiile nevoiașe"},
+}
+
+
 @api_router.get("/invoices")
 async def list_invoices(user: dict = Depends(get_current_user)):
     txns = await db.payment_transactions.find({
         "user_id": uid_of(user),
-        "product": "cartoonix_plus_lifetime",
+        "product": {"$in": list(INVOICE_PRODUCTS.keys())},
         "payment_status": "paid",
-    }).sort("created_at", 1).to_list(100)
+    }).sort("created_at", 1).to_list(500)
     invoices = []
     for i, t in enumerate(txns, start=1):
         created = t.get("updated_at") or t.get("created_at") or ""
         year = created[:4] if created else str(datetime.now(timezone.utc).year)
         sid = t.get("session_id", "")
-        number = f"CTX-{year}-{str(i).zfill(4)}"
+        meta = INVOICE_PRODUCTS[t.get("product")]
+        description = meta["description"]
+        if t.get("product") == "cartoonix_donation" and t.get("points"):
+            description += f" — {int(t.get('points'))} NIX primiți"
         invoices.append({
             "id": sid or str(t.get("_id")),
-            "number": number,
+            "number": f"CTX-{year}-{str(i).zfill(4)}",
             "date": created,
-            "product": "Cartoonix PLUS — acces pe viață",
-            "description": "Abonament Cartoonix PLUS (plată unică, acces pe viață)",
-            "amount": float(t.get("amount") or PLUS_PRICE_RON),
+            "type": meta["type"],
+            "product": meta["product"],
+            "description": description,
+            "amount": float(t.get("amount") or (PLUS_PRICE_RON if meta["type"] == "plus" else 0)),
             "currency": (t.get("currency") or PLUS_CURRENCY).upper(),
             "status": "Plătită",
         })
+    invoices.reverse()  # newest first
     return {
         "seller": SELLER_INFO,
         "buyer": {
