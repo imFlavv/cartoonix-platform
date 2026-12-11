@@ -5865,6 +5865,7 @@ async def admin_nix_audit_export(format: str = "csv", user: Optional[str] = None
     docs = [_audit_public(d) for d in await db.nix_audit_log.find(m).sort("seq", 1).to_list(20000)]
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M")
     if format == "pdf":
+        await _ensure_pdf_lib()
         from evidence_pdf import build_audit_pdf
         from starlette.concurrency import run_in_threadpool
         gen = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
@@ -5903,6 +5904,38 @@ async def admin_dispute_evidence(session_id: str, request: Request, admin: dict 
         raise HTTPException(status_code=500, detail=f"Nu am putut genera documentul: {type(e).__name__}: {str(e)[:200]}")
 
 
+_PDF_LIB_READY = False
+
+
+async def _ensure_pdf_lib():
+    """reportlab is in requirements.txt; if a build ever skipped it, install it once at runtime."""
+    global _PDF_LIB_READY
+    if _PDF_LIB_READY:
+        return
+    try:
+        import reportlab  # noqa: F401
+        _PDF_LIB_READY = True
+        return
+    except ImportError:
+        pass
+    import sys
+    import importlib
+    logger.warning("[pdf] reportlab missing — installing at runtime")
+    proc = await asyncio.create_subprocess_exec(sys.executable, "-m", "pip", "install", "--quiet", "reportlab>=4.0.0",
+                                                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+    try:
+        _out, err = await asyncio.wait_for(proc.communicate(), timeout=120)
+    except asyncio.TimeoutError:
+        proc.kill()
+        raise HTTPException(status_code=503, detail="Biblioteca PDF se instalează încă. Încearcă din nou peste un minut.")
+    importlib.invalidate_caches()
+    try:
+        import reportlab  # noqa: F401,F811
+    except ImportError:
+        raise HTTPException(status_code=500, detail=f"Nu am putut instala biblioteca PDF (reportlab): {(err or b'').decode()[-200:]}")
+    _PDF_LIB_READY = True
+
+
 def _iso_str(v):
     """Old records may store dates as datetime objects; normalise to ISO strings."""
     if isinstance(v, datetime):
@@ -5911,6 +5944,7 @@ def _iso_str(v):
 
 
 async def _build_dispute_evidence(session_id: str, request: Request, admin: dict):
+    await _ensure_pdf_lib()
     from evidence_pdf import build_dispute_pdf
     from starlette.concurrency import run_in_threadpool
     t = await db.payment_transactions.find_one({"session_id": session_id, "product": "cartoonix_donation"})
