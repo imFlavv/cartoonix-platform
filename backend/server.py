@@ -4038,12 +4038,13 @@ async def admin_list_users(q: Optional[str] = None, page: int = 1, per_page: int
 
 
 class PendingActionInput(BaseModel):
-    ids: List[str]
+    ids: List[str] = []
     reason: Optional[str] = None
+    all: bool = False  # approve EVERY pending account at once
 
 
 @api_router.get("/admin/pending-users")
-async def admin_list_pending_users(page: int = 1, per_page: int = 25, admin: dict = Depends(require_admin)):
+async def admin_list_pending_users(page: int = 1, per_page: int = 100, admin: dict = Depends(require_admin)):
     per_page = max(1, min(per_page, 100))
     page = max(1, page)
     query = {"status": "pending"}
@@ -4070,17 +4071,15 @@ async def admin_list_pending_users(page: int = 1, per_page: int = 25, admin: dic
 @api_router.post("/admin/pending-users/approve")
 async def admin_approve_pending(data: PendingActionInput, admin: dict = Depends(require_admin)):
     now_iso = datetime.now(timezone.utc).isoformat()
-    n = 0
-    for uid in data.ids:
-        target = await find_user_by_id(uid)
-        if target and target.get("status") == "pending":
-            await db.users.update_one(
-                {"_id": target["_id"]},
-                {"$set": {"status": "active", "approved_at": now_iso, "approved_by": uid_of(admin)},
-                 "$unset": {"rejection_reason": ""}},
-            )
-            n += 1
-    return {"ok": True, "updated": n}
+    upd = {"$set": {"status": "active", "approved_at": now_iso, "approved_by": uid_of(admin)}, "$unset": {"rejection_reason": ""}}
+    if data.all:
+        res = await db.users.update_many({"status": "pending"}, upd)
+        return {"ok": True, "updated": res.modified_count}
+    oids, uids = [], []
+    for uid in data.ids[:1000]:
+        (oids if ObjectId.is_valid(uid) else uids).append(ObjectId(uid) if ObjectId.is_valid(uid) else uid)
+    res = await db.users.update_many({"status": "pending", "$or": [{"id": {"$in": uids + [str(o) for o in oids]}}, {"_id": {"$in": oids}}]}, upd)
+    return {"ok": True, "updated": res.modified_count}
 
 
 @api_router.post("/admin/pending-users/reject")

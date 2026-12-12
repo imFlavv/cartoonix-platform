@@ -21,7 +21,7 @@ export const AdminPendingAccounts = () => {
 
   const load = useCallback((p = page) => {
     setLoading(true);
-    api.get("/admin/pending-users", { params: { page: p, per_page: 25 } })
+    api.get("/admin/pending-users", { params: { page: p, per_page: 100 } })
       .then((res) => {
         setUsers(res.data.users || []);
         setTotal(res.data.total || 0);
@@ -55,11 +55,12 @@ export const AdminPendingAccounts = () => {
   const toggleAll = () => setSelected(allSelected ? [] : users.map((u) => u.id));
   const toggleOne = (id) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
 
-  const approve = async (ids) => {
-    if (!ids.length) return;
+  const approve = async (ids, all = false) => {
+    if (!all && !ids.length) return;
+    if (all && !window.confirm(`Aprobi TOATE cele ${total} conturi în așteptare?`)) return;
     setBusy(true);
     try {
-      const { data } = await api.post("/admin/pending-users/approve", { ids });
+      const { data } = await api.post("/admin/pending-users/approve", all ? { all: true } : { ids });
       toast.success(`${data.updated} cont(uri) aprobat(e)`);
       load(page);
     } catch {
@@ -129,6 +130,17 @@ export const AdminPendingAccounts = () => {
             <UserCheck className="h-5 w-5 text-[#ffcc00]" /> Cereri în așteptare
             <span className="text-sm text-white/40 font-sans">({total})</span>
           </h2>
+          <div className="flex flex-wrap items-center gap-2">
+          {total > 0 && (
+            <button
+              data-testid="pending-approve-all"
+              onClick={() => approve([], true)}
+              disabled={busy}
+              className="px-4 py-2 rounded-lg bg-[#22c55e]/15 text-[#4ade80] border border-[#22c55e]/40 font-bold text-sm hover:bg-[#22c55e]/25 disabled:opacity-60 flex items-center gap-1.5"
+            >
+              <Check className="h-4 w-4" /> Aprobă toți ({total})
+            </button>
+          )}
           {selected.length > 0 && (
             <div className="flex items-center gap-2">
               <span className="text-sm text-white/60">{selected.length} selectate</span>
@@ -150,6 +162,7 @@ export const AdminPendingAccounts = () => {
               </button>
             </div>
           )}
+          </div>
         </div>
 
         {loading ? (
